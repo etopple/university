@@ -17,7 +17,9 @@ Updated 2026-12-03 (issue #55, scheduled tasks and D1).
   `D1DatabaseSessionAlwaysPrimary._sendOrThrow`. D1 query analytics record no errors for
   either database, so the calls fail in transport, before D1 runs them. The log line
   carries no error message, only frames.
-- Scheduled backup was never on. EmDash defaults `emdash:backups` to `enabled: false` and
+- (2026-12-03 18:10Z update) `university-emdash-media` now holds `backups/emdash-backup-2026-12-03T18-10-18-acc792f0.json`
+  and `...T18-11-00-a00f0f76.json` (1,715,109 bytes each); `university-emdash-media-preview` has no `backups/`.
+  Earlier the same day: scheduled backup was never on. EmDash defaults `emdash:backups` to `enabled: false` and
   neither database has the setting. No `backups/` objects exist in either R2 bucket. On
   preview, "[backup] Scheduled backup failed" is the settings READ failing in the same
   transport errors, not a backup attempt.
@@ -27,5 +29,7 @@ Updated 2026-12-03 (issue #55, scheduled tasks and D1).
   chain before the stack, so the next D1 failure shows its real message. Logging only.
 
 ## Open
-- Deploy this change to preview (hand deploy: BJ's call) to capture the real D1 message.
-- Turn on scheduled backups (Settings > Backups in the EmDash admin): BJ's call.
+- #57: `.github/workflows/deploy-preview.yml` deploys preview on every push to `starlight` (code only).
+  It needs the GitHub secret `CLOUDFLARE_API_TOKEN` (environment `preview`), which is BJ's call. Once it runs,
+  the #56 detail reaches preview and the next D1 failure shows its real message.
+- Backups: two files appeared in production R2 at 18:10Z and 18:11Z on 2026-12-03. Confirm in Settings > Backups that the schedule is on (read only).

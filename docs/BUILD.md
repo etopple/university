@@ -81,6 +81,8 @@ bash scripts/infra/deploy.sh production --load-content   # ONCE, at cutover (pro
 bash scripts/infra/deploy.sh preview --load-content      # EMPTY or throwaway preview D1 only: schema + migrations + all pages + menu + search; resets seed pages
 ```
 
+- **Preview deploys itself.** A merge to `starlight` runs `.github/workflows/deploy-preview.yml` = `deploy.sh preview --code-only`
+  in GitHub Actions (#57). Do not deploy preview by hand for a code change. Production is still the command above.
 - **The env is picked at build time.** `@astrojs/cloudflare` writes a flattened `dist/server/wrangler.json` for
   `CLOUDFLARE_ENV`, and `wrangler deploy` follows it, so deploy takes no `--env`. The script sets `CLOUDFLARE_ENV` and checks the
   built Worker name. Commands that read `wrangler.jsonc` directly (`d1 execute`, `secret put`) need `--config wrangler.jsonc --env preview`.

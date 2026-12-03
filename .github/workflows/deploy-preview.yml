@@ -1,0 +1,61 @@
+# Deploy the PREVIEW Worker (university-emdash-preview) on every push to starlight (#57).
+#
+# It runs scripts/infra/deploy.sh preview --code-only, the same command a person runs by hand:
+#   - code only: the script refuses when the build's EmDash migrations or version differ from
+#     what the preview D1 and Worker hold, so this pipeline never migrates or loads content;
+#   - the deploy message is "emdash=<version> mode=code-only commit=<short sha>";
+#   - it ends with the script's VERIFY checks (public pages 200, /_emdash 302 to Access).
+# Production is NOT deployed from here. It stays a separate, gated step (deploy.sh production).
+# scripts/infra/deploy-workflow.test.mjs pins these rules.
+#
+# Needs the GitHub secret CLOUDFLARE_API_TOKEN: a Cloudflare API token on the eTop Technology
+# account with Workers Scripts Edit and D1 Edit. Put it in the GitHub environment "preview"
+# with a deployment-branch rule for starlight only.
+name: deploy-preview
+
+on:
+  push:
+    branches: [starlight]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# One deploy at a time, in push order. Never cancel a deploy that is running.
+concurrency:
+  group: deploy-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Only from starlight, also for a manual run.
+    if: github.ref == 'refs/heads/starlight'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: preview
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # EmDash 1.1 wants Node ^22.22.2 || ^24.15 || >=26.
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            scripts/emdash/package-lock.json
+      - name: Stop if the token is not set
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is not set for this job. Nothing was deployed."
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm ci --prefix scripts/emdash
+      - name: Tests
+        run: npm test
+      - name: Deploy preview (code only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: bash scripts/infra/deploy.sh preview --code-only

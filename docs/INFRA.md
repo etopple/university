@@ -32,7 +32,7 @@ Names only. Values live in Worker secrets, never in git, `wrangler.jsonc` or `as
 |---|---|---|---|
 | `CF_ACCESS_AUDIENCE` | prod, preview (different values) | AUD tag of that env's Access app | `npx wrangler secret put CF_ACCESS_AUDIENCE [--env preview]` |
 | `EMDASH_ENCRYPTION_KEY` | prod, preview | `npx emdash secrets generate` | `npx wrangler secret put EMDASH_ENCRYPTION_KEY [--env preview]` |
-| `CLOUDFLARE_API_TOKEN` | operator shell / CI only | Scoped token: D1 Edit + Workers Scripts Edit on the eTop account | shell env, never a file |
+| `CLOUDFLARE_API_TOKEN` | operator shell / CI only | Scoped token: D1 Edit + Workers Scripts Edit on the eTop account | shell env, never a file; for the preview pipeline, the GitHub secret `CLOUDFLARE_API_TOKEN` in environment `preview` (starlight only) |
 
 `EMDASH_ENCRYPTION_KEY` only protects plugin settings of type `secret`; v1 installs no such plugin, so a lost key
 loses nothing today. Once a plugin stores a secret, keep a recovery copy of the key outside Cloudflare.
@@ -73,6 +73,12 @@ bash scripts/infra/deploy.sh preview                     # same, preview
 bash scripts/infra/deploy.sh <env> --migrate             # EmDash upgrade with new core migrations (CLOUDFLARE_API_TOKEN, D1 Edit)
 bash scripts/infra/deploy.sh <env> --load-content        # empty D1 only: schema + migrations + all seed pages
 ```
+**Preview deploys itself (#57):** every push to `starlight` runs `.github/workflows/deploy-preview.yml`, which runs
+`deploy.sh preview --code-only` with the GitHub secret `CLOUDFLARE_API_TOKEN` (environment `preview`). It never deploys
+production, never migrates and never loads content (`scripts/infra/deploy-workflow.test.mjs` pins this). A refused or
+failed run leaves the deployed preview version as it was. `--migrate` and `--load-content` on preview, and every
+production deploy, stay manual and gated.
+
 `--code-only` refuses unless the build's migration set equals the D1's `_emdash_migrations` rows and the build's EmDash
 version equals the `emdash=<version>` message on the deployed Worker version. Full detail: `docs/BUILD.md` > Deploy.
 
