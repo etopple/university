@@ -22,7 +22,17 @@ test("the one deploy command is deploy.sh preview --code-only", () => {
 
 test("never production, migrations, content loads or a direct wrangler deploy", () => {
   assert.doesNotMatch(code, /production|--migrate|--load-content|FORCE_RELOAD|EMDASH_TARGET_FINGERPRINT/);
-  assert.doesNotMatch(code, /wrangler (deploy|d1|secret|versions)/);
+  // `wrangler deployments` (read only, in live-version.sh) is allowed; `wrangler deploy` is not.
+  assert.doesNotMatch(code, /wrangler (deploy\b|d1|secret|versions)/);
+});
+
+test("the rollback targets only the preview Worker, and only after a failed deploy step", () => {
+  const rollbacks = code.match(/wrangler rollback[^\n]*/g) ?? [];
+  assert.equal(rollbacks.length, 1);
+  assert.match(rollbacks[0], /--config wrangler\.jsonc --env preview /);
+  assert.match(code, /if: failure\(\) && steps\.deploy\.outcome == 'failure'/);
+  const live = readFileSync(new URL("./live-version.sh", import.meta.url), "utf8");
+  assert.match(live, /wrangler deployments list --json --config wrangler\.jsonc --env preview /);
 });
 
 test("never cancels a running deploy, and reads the repo only", () => {

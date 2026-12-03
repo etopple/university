@@ -76,7 +76,8 @@ bash scripts/infra/deploy.sh <env> --load-content        # empty D1 only: schema
 **Preview deploys itself (#57):** every push to `starlight` runs `.github/workflows/deploy-preview.yml`, which runs
 `deploy.sh preview --code-only` with the GitHub secret `CLOUDFLARE_API_TOKEN` (environment `preview`). It never deploys
 production, never migrates and never loads content (`scripts/infra/deploy-workflow.test.mjs` pins this). A refused or
-failed run leaves the deployed preview version as it was. `--migrate` and `--load-content` on preview, and every
+failed run before the deploy leaves the deployed preview version as it was; when VERIFY fails after the deploy, the job runs
+`wrangler rollback` to the version it found (`scripts/infra/live-version.sh`). `--migrate` and `--load-content` on preview, and every
 production deploy, stay manual and gated.
 
 `--code-only` refuses unless the build's migration set equals the D1's `_emdash_migrations` rows and the build's EmDash
