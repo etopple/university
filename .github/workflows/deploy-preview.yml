@@ -61,7 +61,15 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 44c7bfb7295ae9cd6050e09af901a4de
-        run: echo "version=$(bash scripts/infra/live-version.sh)" >> "$GITHUB_OUTPUT"
+        # No known version means no safe rollback: stop before the deploy.
+        run: |
+          v=$(bash scripts/infra/live-version.sh)
+          if [ -z "$v" ]; then
+            echo "::error::Could not read the live preview version (token, network or split traffic). Nothing was deployed."
+            exit 1
+          fi
+          echo "Live preview version: $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Deploy preview (code only)
         id: deploy
         env:
@@ -78,6 +86,10 @@ jobs:
           BEFORE: ${{ steps.before.outputs.version }}
         run: |
           now=$(bash scripts/infra/live-version.sh)
+          if [ -z "$now" ]; then
+            echo "::error::Could not read the live preview version after the failed deploy. Not rolling back; check by hand (was $BEFORE)."
+            exit 1
+          fi
           if [ "$now" = "$BEFORE" ]; then
             echo "Live preview version is still $BEFORE: nothing to roll back."
             exit 0
