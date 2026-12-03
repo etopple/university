@@ -57,10 +57,6 @@ Old GitBook assets live at `public/.gitbook/assets/` and are referenced by absol
 
 ## Deployment
 
-Pushed to `starlight` branch → Cloudflare Pages auto-deploys.
-
-Build settings (configured in CF Pages):
-- Framework preset: **Astro**
-- Build command: `npm run build`
-- Build output directory: `dist`
-- Node version: `20` (or higher)
+The site is an EmDash Worker on Cloudflare, not Cloudflare Pages. A push to `starlight` deploys the
+**preview** Worker through `.github/workflows/deploy-preview.yml`. Production is deployed by hand with
+`bash scripts/infra/deploy.sh production`. Details: `docs/INFRA.md` and `docs/BUILD.md` > Deploy.
