@@ -1,0 +1,54 @@
+name: Starlight npm audit
+
+on:
+  schedule:
+    - cron: '23 15 * * 3'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    if: github.repository == 'etopple/university' && github.ref == 'refs/heads/website'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # GitHub starts the schedule from website. The npm manifests live on starlight.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: etopple/university
+          ref: refs/heads/starlight
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /scripts/emdash/package.json
+            /scripts/emdash/package-lock.json
+            /tests/e2e/package.json
+            /tests/e2e/package-lock.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Audit all npm lockfiles
+        shell: bash
+        run: |
+          failed=0
+          for directory in . scripts/emdash tests/e2e; do
+            echo "Auditing ${directory}/package-lock.json"
+            if ! (cd "$directory" && npm audit --package-lock-only --ignore-scripts \
+              --include=dev --registry=https://registry.npmjs.org/ --audit-level=critical --json) \
+              | node -e '
+                const report = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+                const counts = report.metadata?.vulnerabilities;
+                if (!counts) {
+                  console.error("npm did not return an audit result");
+                  process.exit(1);
+                }
+                console.log(counts);
+              '; then
+              failed=1
+            fi
+          done
+          exit "$failed"

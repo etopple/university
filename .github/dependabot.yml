@@ -1,0 +1,10 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    target-branch: starlight
+    directories:
+      - /
+      - /scripts/emdash
+      - /tests/e2e
+    schedule:
+      interval: weekly
