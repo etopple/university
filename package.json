@@ -22,7 +22,7 @@
     "github-slugger": "^2.0.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "sharp": "^0.33.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "wrangler": "^4.147.0"
