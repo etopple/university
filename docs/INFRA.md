@@ -212,10 +212,12 @@ and maintenance with nobody watching. The Worker itself sends no alert. Failures
 **daily Workers Logs review**:
 
 - **When:** once a day at 7:00 AM Pacific, over the last 24 hours. Checks for this Worker start 2026-12-29.
+- **What it watches:** the production Worker `university-emdash`. Do not assume it watches the preview Worker.
 - **Scheduled runs:** a failure is any run that did not end `ok`, any error line inside an `ok` run, or a large drop
   from the normal count (about 1,440 runs a day).
 - **Backup:** a failure is a newest file under `backups/` that is more than 26 hours old, or more than 10% smaller
-  than the file before it.
+  than the file before it. The `backups/` prefix and the daily backup come from EmDash's scheduled handler
+  (`createScheduledHandler()`, emdash 1.1), not from this repo. If an EmDash upgrade changes them, update the review.
 - **Who is told:** the review reports its findings to the Chief of Staff, who brings them to BJ, and files a GitHub issue.
 
 Limits. Know these before you trust it:
