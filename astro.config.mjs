@@ -23,6 +23,14 @@ export default defineConfig({
   trailingSlash: "ignore",
   output: "server",
   adapter: cloudflare(),
+  // Astro sessions in KV (binding SESSION), through a guard that skips unchanged saves and
+  // keeps a failed save from breaking a read (issue #68). See src/lib/session-guard.ts.
+  session: {
+    driver: {
+      entrypoint: fileURLToPath(new URL("./src/lib/session-driver.ts", import.meta.url)),
+      config: { binding: "SESSION" },
+    },
+  },
   vite: {
     // Starlight/Astro's markdown engine is a native module that cannot load in
     // a Worker. Nothing compiles markdown at request time, so the Worker
