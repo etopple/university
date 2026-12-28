@@ -224,4 +224,10 @@ export is open (see Known traps).
   their text can only be changed after `scripts/emdash/flatten-boxes.mjs --apply` rewrites them as start/end markers (dry run by default; refuses production without `--production`).
 - **2026-10-04** `astro dev` fails with "Tsconfig not found astro/tsconfigs/strict" in a git worktree under `.claude/worktrees/` of a checkout
   that has no `node_modules`: Vite picks up the outer checkout's `tsconfig.json`. Run the dev server from a copy outside the checkout.
+- **2026-12-28** (issue #68) In Access mode EmDash 1.1 calls `session.set("user")` on **every** `/_emdash` request, and Astro saves
+  the session after each one. Requests that share a session wrote the same KV key in parallel; KV allows about one write per second per key,
+  so a burst of reads got `KV PUT failed: 429` and Astro answered 500. `src/lib/session-guard.ts` (session driver in `astro.config.mjs`,
+  fetch wrapper in `src/worker.ts`) skips a save whose value did not change, and keeps a failed save from breaking a read. A failed save on a
+  write method or on `/_emdash/api/auth*` / `/_emdash/api/setup*` (sign-in, sign-out) still answers 503. EmDash 1.8 no longer re-saves an
+  unchanged session user; Astro 7.5 still turns a failed save into a 500. Check: `scripts/infra/session-burst.browser.js` in a signed-in admin tab.
 - **Open**: no scheduled D1 export beyond Time Travel's window.

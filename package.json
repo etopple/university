@@ -9,7 +9,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "test": "node --experimental-strip-types --test src/lib/pt.test.ts src/lib/error-detail.test.ts scripts/infra/wrangler-env.test.mjs scripts/infra/deploy-workflow.test.mjs scripts/infra/live-version.test.mjs && npm test --prefix scripts/emdash"
+    "test": "node --experimental-strip-types --test src/lib/pt.test.ts src/lib/error-detail.test.ts src/lib/session-guard.test.ts scripts/infra/wrangler-env.test.mjs scripts/infra/deploy-workflow.test.mjs scripts/infra/live-version.test.mjs && npm test --prefix scripts/emdash"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.3.3",
@@ -22,7 +22,8 @@
     "github-slugger": "^2.0.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "sharp": "^0.33.5"
+    "sharp": "^0.33.5",
+    "unstorage": "^1.17.5"
   },
   "devDependencies": {
     "wrangler": "^4.147.0"

@@ -1,6 +1,6 @@
 # CURRENT — etopple/university (EmDash site, `starlight` branch)
 
-Updated 2026-12-03 (issue #55, scheduled tasks and D1).
+Updated 2026-12-28 (issue #68, session saves).
 
 ## State
 - Production Worker `university-emdash` runs version 0d528490 (commit b68bb2c, 2026-10-04).
@@ -24,9 +24,11 @@ Updated 2026-12-03 (issue #55, scheduled tasks and D1).
   preview, "[backup] Scheduled backup failed" is the settings READ failing in the same
   transport errors, not a backup attempt.
 
-## Changed in this branch
-- `src/lib/error-detail.ts`: console.error now logs an Error's name, message, code and cause
-  chain before the stack, so the next D1 failure shows its real message. Logging only.
+## Changed in this branch (issue #68)
+- Production `university-emdash` runs version a4970a17 (commit 0e1073d, deployed by hand 2026-12-05).
+  Nothing was deployed on 2026-12-27.
+- `src/lib/session-guard.ts`: the session store skips a save that changes nothing, and a failed save
+  no longer turns a read into a 500. A failed save at sign-in, sign-out or on a write still answers 503.
 
 ## Open
 - #57: `.github/workflows/deploy-preview.yml` deploys preview on every push to `starlight` (code only).
