@@ -204,3 +204,29 @@ npx wrangler secret put EMDASH_ENCRYPTION_KEY --env preview   # use a different 
 bash scripts/infra/deploy.sh preview --load-content   # a fresh D1 has no tables; load schema + content first
 # content: scripts/emdash/apply.mjs (content lane), then scripts/emdash/parity.mjs
 ```
+
+## Failure alerts
+
+The cron (`* * * * *`) runs scheduled publishing, the daily D1 backup to R2 (`university-emdash-media`, `backups/`)
+and maintenance with nobody watching. The Worker itself sends no alert. Failures reach a person through eTop's
+**daily Workers Logs review**:
+
+- **When:** once a day at 7:00 AM Pacific, over the last 24 hours. Checks for this Worker start 2026-12-29.
+- **Scheduled runs:** a failure is any run that did not end `ok`, any error line inside an `ok` run, or a large drop
+  from the normal count (about 1,440 runs a day).
+- **Backup:** a failure is a newest file under `backups/` that is more than 26 hours old, or more than 10% smaller
+  than the file before it.
+- **Who is told:** the review reports its findings to the Chief of Staff, who brings them to BJ, and files a GitHub issue.
+
+Limits. Know these before you trust it:
+
+- It is a once-a-day check, not a live alert. A failure at 7:05 AM is reported the next morning.
+- Workers Logs can be sampled, so one error line can be missed. A failure that repeats every minute is very unlikely to be missed.
+- The backup check reads the file name, size and time only. It does not test a restore.
+- If the review itself does not run, nobody is told.
+
+To look yourself, open Workers Logs for `university-emdash` and filter
+`$workers.eventType = "scheduled" AND $metadata.level = "error"`, or `$workers.outcome != "ok"` for runs that failed.
+`src/lib/error-detail.ts` turns logged errors into text, so these lines may not carry `$metadata.error`. Filter by level, not by that field.
+
+The ship-check entry for this is `ship-check.json` (`alerts`). If this review stops covering this Worker, change that entry in the same PR.

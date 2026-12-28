@@ -1,0 +1,3 @@
+{
+  "alerts": "Once a day, not live: eTop's daily Workers Logs review (7 AM Pacific, last 24 hours) reports to the Chief of Staff for BJ and files a GitHub issue. It covers university-emdash scheduled runs (a run not ok, an error line in an ok run, a large drop from about 1,440 runs a day) and the R2 backup (newest file in backups/ older than 26 hours or more than 10% smaller than the one before). Limits: logs can be sampled; it checks the backup's name, size and time, not a restore; if the review does not run, nobody is told. See docs/INFRA.md, Failure alerts."
+}
