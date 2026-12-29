@@ -106,7 +106,72 @@ results, `/_emdash/admin` and `/_emdash/api/...` 302 to Access. `VERIFY OK`. Sec
 Any binding added later (`CACHE`, `LOADER`) must be repeated under `env.preview`; bindings are not inherited.
 The adapter adds `IMAGES` and `ASSETS` itself.
 
-Node: EmDash 1.1's registry-verification package wants Node `^22.22.2 || ^24.15 || >=26`; 22.22.0 warns but works.
+Node: 22.23.4 or later (Astro 7.5). EmDash 1.8 wants 22.16+, wrangler 4.177 wants 22.19+.
+
+## EmDash upgrade 1.1.0 to 1.8.0 (2026-12-28)
+
+EmDash 1.8.0 adds 11 core migrations. `--code-only` refuses this build until they are in the D1, so each env needs one
+`--migrate` run. Tested on a LOCAL D1 loaded from the seed on 1.1.0 and then migrated with the 1.8.0 migrator (not on the
+remote D1 driver).
+
+| Migration | What it changes | `down` | On this site (local test) |
+|---|---|---|---|
+| `092_plugin_kv_options` | Copies plugin KV values (`_plugin_storage`, collection `__kv`) into `options`; keeps the old rows | none | no rows: no change |
+| `093_menu_item_orphans` | Moves a menu item whose parent is missing to the top level | none | no orphans: no change |
+| `094_media_usage_file_url_reindex` | Marks the media-usage index stale so it re-indexes | none | bookkeeping only |
+| `095_plugin_storage_unique_scope` | Rebuilds plugin-storage unique indexes per collection | none | no plugin indexes: no change |
+| `096_revision_kind_and_editors` | Adds `revisions.kind` and `revisions.edited_by` (nullable) | drops them | columns added |
+| `097_room_storage` | Adds `_emdash_rooms`, `_emdash_room_updates` (co-editing, off) | drops them | tables added, empty |
+| `098_user_last_login` | Adds `users.last_login_at` | drops it | column added |
+| `099_editorial_comments` | Adds `_emdash_editorial_threads`, `_emdash_editorial_comments` and 5 indexes | drops them | tables added, empty |
+| `100_options_prefix_index` | Adds index `idx_options_name_nocase` | drops it | index added |
+| `101_verify_setup_owner_email` | Marks the first user verified if Admin, with a passkey and no provider account | none | no users: no change |
+| `102_comments_content_order_index` | Replaces `idx_comments_content` with `idx_comments_content_order` | restores it | index replaced |
+
+Pages, menu items and users were byte-identical before and after. The migration lock was released (`is_locked` 0).
+
+**Rollback: 1.1.0 runs on the migrated database.** Every change adds a table, a nullable column or an index. 1.1.0's
+start-up check skips its migrator when the database has at least its 90 rows (it has 101). Tested locally: the 1.1.0
+build on the migrated D1 served all 235 page paths byte-identical, and search, a redirect, scheduled publishing and the
+backup worked. So:
+- Roll back the code with `npx wrangler rollback <version id> --config wrangler.jsonc [--env preview]`. Keep the schema.
+  Do not run the `down` steps.
+- `deploy.sh` from a 1.1.0 commit refuses ("database has 11 migration(s) this build does not know"). That is by design. After
+  a rollback, the next 1.8.0 deploy also refuses `--code-only` (the live version says `emdash=1.1.0`); use `--migrate`, which
+  then applies nothing and deploys.
+- What 1.1.0 does not show: autosave and recovery revisions written by 1.8.0 look like normal revisions; editorial comments;
+  `last_login_at`.
+- Last resort only: D1 Time Travel restore to the minute before the migration. It removes every edit made after that minute.
+
+**Release steps.** Do preview first. Run every step from `starlight` after this PR merges. Never deploy from the PR branch.
+
+Pre-check, read only, in each env. Expect `90, 0, 0, 0`. If a number is different, stop and report: plugin indexes need a
+maintenance window for `095`, and orphans mean `093` moves menu items.
+```bash
+npx wrangler d1 execute DB --config wrangler.jsonc [--env preview] --remote --json --command "SELECT (SELECT count(*) FROM _emdash_migrations) AS migrations, (SELECT count(*) FROM _plugin_indexes) AS plugin_indexes, (SELECT count(*) FROM _plugin_storage WHERE collection='__kv') AS plugin_kv, (SELECT count(*) FROM _emdash_menu_items c WHERE c.parent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM _emdash_menu_items p WHERE p.id = c.parent_id AND p.menu_id = c.menu_id)) AS menu_orphans"
+```
+Preview:
+1. Merge the PR. The preview pipeline runs `deploy.sh preview --code-only` and prints `REFUSED: 11 pending migration(s)`.
+   It deploys nothing. This is the expected result.
+2. Do the pre-check on preview. Record the live version: `bash scripts/infra/live-version.sh`.
+3. `CLOUDFLARE_API_TOKEN=<D1 Edit token> bash scripts/infra/deploy.sh preview --migrate`. At the prompt, confirm only if
+   the target is `university-emdash-db-preview`. The run must end with `migrate --check` exit 0 and `VERIFY OK`.
+4. Check: `curl -s <preview>/sitemap-0.xml | grep -o "<loc>" | wc -l` gives the page count (not 1);
+   `gh workflow run editor-e2e -R etopple/university` passes; `scripts/infra/session-burst.browser.js` in a signed-in admin tab
+   shows no 500; `npx wrangler tail --env preview` shows the cron line `Ok`.
+
+Production, after one day on preview, with BJ's go under an etop-changes Change issue:
+1. Do the pre-check on production. Write down the time (UTC) and the live version
+   (`npx wrangler deployments list --config wrangler.jsonc`). Optional extra copy:
+   `npx wrangler d1 export university-emdash-db --remote --output <file outside git>`.
+2. `CLOUDFLARE_API_TOKEN=<D1 Edit token> bash scripts/infra/deploy.sh production --migrate`, type `production`, confirm
+   only if the target is `university-emdash-db`. It must end `migrate --check` exit 0 and `VERIFY OK`.
+3. `python scripts/infra/smoke.py` PASS on both hosts, the sitemap check above, the cron line `Ok`, and a new file under
+   `backups/` the next day (the daily review checks it).
+
+The person who runs these steps needs a `CLOUDFLARE_API_TOKEN` with D1 Edit. Using that token and the production run are
+BJ's call. Between the migration and the deploy (about a minute) the old 1.1.0 Worker serves the migrated database; the
+rollback test above covers that.
 
 ## Cutover record (2026-10-04)
 
@@ -238,7 +303,7 @@ and maintenance with nobody watching. The Worker itself sends no alert. Failures
   from the normal count (about 1,440 runs a day).
 - **Backup:** a failure is a newest file under `backups/` that is more than 26 hours old, or more than 10% smaller
   than the file before it. The `backups/` prefix and the daily backup come from EmDash's scheduled handler
-  (`createScheduledHandler()`, emdash 1.1), not from this repo. If an EmDash upgrade changes them, update the review.
+  (`createScheduledHandler()`, emdash 1.1 and 1.8: the backup module, prefix, file name and 7-file default did not change), not from this repo. If an EmDash upgrade changes them, update the review.
   EmDash writes the backup only while the backup setting in the admin is on (EmDash 1.1 ships it off). It is on in
   production: on 2026-12-28 `backups/` in `university-emdash-media` held 7 files, the newest from 2026-12-28T16:33:51Z
   (1,799,968 bytes). The backups stay in the same R2 bucket: no copy exists outside Cloudflare (issue #34).

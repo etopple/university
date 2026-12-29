@@ -42,7 +42,7 @@ Its setup is in `CLOUDFLARE_PAGES_SETUP.md`. Retire both after the cutover.
 
 | Path | What it is | Owner lane |
 |---|---|---|
-| `astro.config.mjs` | Astro 7 + Starlight 0.42 + `emdash` 1.1 on `@astrojs/cloudflare` (server output). Access sign-in via EmDash's `access()` adapter; new users `defaultRole: 40` (Editor). | core |
+| `astro.config.mjs` | Astro 7.5 + Starlight 0.43 + `emdash` 1.8 on `@astrojs/cloudflare` 14 (server output). `scopedStyleStrategy: "where"` keeps the CSS rules of Starlight 0.42; `sitemap({ filter: () => false })` stops a build-time sitemap from hiding the server-rendered one (#35). Access sign-in via EmDash's `access()` adapter; new users `defaultRole: 40` (Editor). | core |
 | `src/pages/[...slug].astro` | Loads the EmDash `docs` entry whose slug is the URL path and renders it in `StarlightPage`. The sidebar comes from the EmDash menu `docs-sidebar`, the TOC from the page's headings. Existing pages get the trailing-slash 308; missing pages return a real 404. Sitemaps are built from EmDash. | core |
 | `src/lib/pt.ts`, `src/components/pt/` | Portable Text back to Starlight markup: nested lists and list continuations, asides, tables, `<details>`, images (with their GitBook width/height), code. | core |
 | `src/_generated/step-hints.json` | Where each migrated screenshot, code block or extra paragraph sat inside a numbered step, by block key. The editor drops the in-step hints on save but keeps keys, so the theme puts saved pages back exactly (issues #13, #14). Generated from the seed by `scripts/emdash/step-hints.mjs` (`--check` for drift). Blocks added later have new keys and use the theme's own rules. A hint is trusted only while the block is still where the migration put it: right after its step (the block before it is a list item or step content at that level or deeper), and, for text, still a normal paragraph. If an editor moves the block, puts other content in front of it, or turns it into a heading, the hint is ignored and the page shows what the editor made. | content / core |
@@ -78,7 +78,7 @@ page path (`education/self-help-guides/backups`; home is `index`), so every URL 
 ```bash
 bash scripts/infra/deploy.sh production                  # THE NORMAL WAY TO SHIP A CODE CHANGE (= --code-only); type 'production'
 bash scripts/infra/deploy.sh preview                     # same, to the preview
-bash scripts/infra/deploy.sh production --migrate        # only when an EmDash upgrade brings new core migrations; needs CLOUDFLARE_API_TOKEN (D1 Edit)
+bash scripts/infra/deploy.sh production --migrate        # only when an EmDash upgrade brings new core migrations; needs CLOUDFLARE_API_TOKEN (D1 Edit); 1.1.0 to 1.8.0: docs/INFRA.md > EmDash upgrade
 bash scripts/infra/deploy.sh production --load-content   # ONCE, at cutover (production D1 is empty); lead only, under a Change issue
 bash scripts/infra/deploy.sh preview --load-content      # EMPTY or throwaway preview D1 only: schema + migrations + all pages + menu + search; resets seed pages
 ```
@@ -122,7 +122,7 @@ bash scripts/infra/deploy.sh preview --load-content      # EMPTY or throwaway pr
 
 ## Rebuild from zero
 
-Node 22.22.2+ or 24.15+ (EmDash 1.1 requirement).
+Node 22.23.4+ or 24 (Astro 7.5 requirement; EmDash 1.8 wants 22.16+, wrangler 4.177 wants 22.19+).
 
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=44c7bfb7295ae9cd6050e09af901a4de
@@ -207,7 +207,7 @@ export is open (see Known traps).
   the CMS unless you pass `--overwrite`.
 - **2026-10-02** 34 internal links already 404 on the live site (old GitBook `.md` links). They are listed in
   `scripts/emdash/out/parity-report.md` and do not block cutover.
-- **2026-10-02** Node: EmDash 1.1 wants `^22.22.2 || ^24.15 || >=26`. 22.22.0 only warns.
+- **2026-10-02** Node: EmDash 1.1 wanted `^22.22.2 || ^24.15 || >=26`. Since 2026-12-28 (Astro 7.5) the minimum is 22.23.4.
 - **2026-10-02** `emdash seed` gives pages **fresh IDs on every run**, so menu items loaded with old IDs point at nothing
   and the sidebar silently loses its page links. `d1-sql.mjs` re-points menu links by slug. Found by the visual diff, not by parity.
 - **2026-10-02** Code blocks render as a plain `<pre>`, with no syntax colouring or copy button: Shiki needs runtime
@@ -231,6 +231,13 @@ export is open (see Known traps).
   the session after each one. Requests that share a session wrote the same KV key in parallel; KV allows about one write per second per key,
   so a burst of reads got `KV PUT failed: 429` and Astro answered 500. `src/lib/session-guard.ts` (session driver in `astro.config.mjs`,
   fetch wrapper in `src/worker.ts`) skips a save whose value did not change, and keeps a failed save from breaking a read. A failed save on a
-  write method or on `/_emdash/api/auth*` / `/_emdash/api/setup*` (sign-in, sign-out) still answers 503. EmDash 1.8 no longer re-saves an
-  unchanged session user; Astro 7.5 still turns a failed save into a 500. Check: `scripts/infra/session-burst.browser.js` in a signed-in admin tab.
+  write method or on `/_emdash/api/auth*` / `/_emdash/api/setup*` (sign-in, sign-out) still answers 503. Since EmDash 1.4 (#4157, in 1.8 here)
+  EmDash saves the session only when the signed-in user changes, so the burst no longer happens; Astro 7.5 still turns a failed save into a 500,
+  so the guard stays for the saves that remain (first sign-in, a KV outage). Check: `scripts/infra/session-burst.browser.js` in a signed-in admin tab.
+- **2026-12-28** EmDash 1.7+ adds the fixed admin path `/_emdash/visual-editing/comments`. Starlight's build-time sitemap lists it and writes static
+  `sitemap-index.xml` and `sitemap-0.xml` into `dist/client`. The assets layer serves those before the Worker, so the sitemap named one admin URL
+  and no page. `astro.config.mjs` now lists `@astrojs/sitemap` with a filter that keeps no URL, and `deploy.sh` refuses a build that ships a static
+  sitemap or `robots.txt`. Check: `ls dist/client` after `npm run build` shows no `.xml` file.
+- **2026-12-28** The EmDash 1.8 editor shows no *Saved* button and hides *Save* while a page has a draft (autosave; Ctrl+S saves). The editor E2E and
+  `roundtrip.mjs` wait for the `PUT /_emdash/api/content/docs/<id>` request instead.
 - **Open**: no scheduled D1 export beyond Time Travel's window.
