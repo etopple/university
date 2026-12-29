@@ -59,13 +59,21 @@ export const CLIENT_ORDER = [
   "/education/etop-process",
 ];
 
+/** Label of the last group that keeps the pages placed directly in the container. */
+export const MORE_GUIDES = "More guides";
+
+/** Groups made by clientOrder that have no landing page: their first link is a guide. */
+const noLanding = new WeakSet<SidebarGroup>();
+
 /**
  * Put the sections in client order (issue #42): self-help guides first.
- * A top-level group that only holds listed sections (today "Education") is a container:
- * its sections move up one level and the empty container goes. If an editor adds a section
- * to it that is not in CLIENT_ORDER, it is no longer lifted and shows again as one group:
- * add the new section's landing page to CLIENT_ORDER. Top-level page links
- * (the home page) stay first. Page URLs do not change; only the menu order does.
+ * A top-level group that holds two or more listed sections (today "Education") is a
+ * container. ALL of its sections move up one level, also a section that is not in
+ * CLIENT_ORDER: it goes after the listed sections, in menu order. Pages placed directly in
+ * the container go into one last group, "More guides". The container itself goes.
+ * So one added page or section never changes the rest of the menu.
+ * Top-level page links (the home page) stay first. Page URLs do not change; only the menu
+ * order does.
  */
 export function clientOrder(sidebar: Entry[], order: string[] = CLIENT_ORDER): Entry[] {
   const rank = (e: Entry) => {
@@ -74,13 +82,23 @@ export function clientOrder(sidebar: Entry[], order: string[] = CLIENT_ORDER): E
     return i < 0 ? order.length : i;
   };
   const listed = (e: Entry) => isGroup(e) && rank(e) < order.length;
-  const lifted = sidebar.flatMap((e) =>
-    isGroup(e) && e.items.length >= 2 && e.items.every(listed) ? e.items : [e],
-  );
+  const isContainer = (e: Entry): e is SidebarGroup => isGroup(e) && e.items.filter(listed).length >= 2;
+  const lifted: Entry[] = [];
+  const loose: SidebarLink[] = [];
+  for (const e of sidebar) {
+    if (!isContainer(e)) lifted.push(e);
+    else for (const c of e.items) isGroup(c) ? lifted.push(c) : loose.push(c);
+  }
   const links = lifted.filter((e) => !isGroup(e));
   const groups = lifted.filter(isGroup).map((e, i) => ({ e, i, r: rank(e) }));
   groups.sort((a, b) => a.r - b.r || a.i - b.i);
-  return [...links, ...groups.map((g) => g.e)];
+  const out: Entry[] = [...links, ...groups.map((g) => g.e)];
+  if (loose.length) {
+    const more: SidebarGroup = { label: MORE_GUIDES, items: loose, collapsed: true };
+    noLanding.add(more);
+    out.push(more);
+  }
+  return out;
 }
 
 /**
@@ -93,7 +111,7 @@ export function sectionChildren(sidebar: Entry[], path: string) {
     for (const e of entries) {
       if (!isGroup(e)) continue;
       const [first, ...rest] = e.items;
-      if (first && !isGroup(first) && norm(first.link) === want && rest.length) return rest.map(card);
+      if (first && !isGroup(first) && !noLanding.has(e) && norm(first.link) === want && rest.length) return rest.map(card);
       const deeper = walk(e.items);
       if (deeper) return deeper;
     }
@@ -150,7 +168,7 @@ export function sectionTrails(sidebar: Entry[]): Map<string, string[]> {
         continue;
       }
       const [first] = e.items;
-      if (first && !isGroup(first) && !out.has(norm(first.link))) out.set(norm(first.link), trail);
+      if (first && !isGroup(first) && !noLanding.has(e) && !out.has(norm(first.link))) out.set(norm(first.link), trail);
       walk(e.items, [...trail, e.label]);
     }
   };
