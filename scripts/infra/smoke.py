@@ -11,6 +11,11 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urljoin, urlparse
 
 HOSTS = ["university.etop.tech", "www.university.etop.tech"]
+# The home page menu links to about 118 pages. Far fewer means the menu did not render
+# (or its markup changed), and a PASS would then test almost nothing.
+MIN_PAGES = 100
+# The admin must redirect to eTop's own Access team, not to any Access login.
+ACCESS_LOGIN = "https://etoptech.cloudflareaccess.com/"
 UA = "etop-university-smoke/1"
 # Broken before the cutover, tracked elsewhere; reported but not counted as a failure.
 KNOWN_BROKEN = [
@@ -58,6 +63,8 @@ def check_host(host):
         return [f"home {status} {body[:120]!r}"], {}
     html = body.decode("utf-8", "replace")
     pages = links(base, html)
+    if len(pages) < MIN_PAGES:
+        fails.append(f"menu: found {len(pages)} page links on the home page, expected at least {MIN_PAGES}")
     with ThreadPoolExecutor(8) as ex:
         page_res = list(ex.map(lambda u: (u, get(u)), pages))
     bad_pages = [(u, s) for u, (s, _, _) in page_res if s != 200]
@@ -69,8 +76,14 @@ def check_host(host):
         if s == 200:
             imgs += images(u, b.decode("utf-8", "replace"))
     imgs = list(dict.fromkeys(imgs))
+    def img_status(u):
+        s, h, _ = get(u)
+        # A 200 that is not an image (for example a sign-in page after a redirect) is a broken image.
+        ctype = (h.get("Content-Type") or "") if h else ""
+        return s if s != 200 or ctype.startswith("image/") else f"200 {ctype or 'no content-type'}"
+
     with ThreadPoolExecutor(8) as ex:
-        img_res = list(ex.map(lambda u: (u, get(u)[0]), imgs))
+        img_res = list(ex.map(lambda u: (u, img_status(u)), imgs))
     bad_imgs = [(u, s) for u, s in img_res if s != 200]
     known = [(u, s) for u, s in bad_imgs if any(k in u for k in KNOWN_BROKEN)]
     fails += [f"image {s} {u}" for u, s in bad_imgs if (u, s) not in known]
@@ -82,7 +95,7 @@ def check_host(host):
 
     s, h, _ = get(base + "_emdash/admin", follow=False)
     loc = (h.get("Location") or "") if h else ""
-    if s != 302 or "cloudflareaccess.com" not in loc:
+    if s != 302 or not loc.startswith(ACCESS_LOGIN):
         fails.append(f"admin not behind Access: {s} {loc[:80]}")
 
     # Image-path Access bypass: an unknown media file must reach the Worker (404), not Access (302).
