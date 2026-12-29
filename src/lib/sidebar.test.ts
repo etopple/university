@@ -111,7 +111,12 @@ const LIVE: Array<{ label: string; url: string; children: unknown[] }> = JSON.pa
 test("live menu: kept in CMS order, every top-level group has a topic page", () => {
   const s = menuToSidebar(LIVE as never[]);
   assert.equal((s[0] as { link: string }).link, "/");
-  for (const g of topSections(s)) assert.ok(topicPage(s, g.href.split("/")[2]), g.label);
+  for (const g of topSections(s)) {
+    const page = topicPage(s, g.href.split("/")[2]);
+    assert.ok(page, g.label);
+    // Every card on a topic page opens a page, never another (missing) topic page.
+    for (const c of page.items) assert.doesNotMatch(c.href, /^\/topics\//, `${g.label} > ${c.label}`);
+  }
   const count = (es: SidebarEntry[]): number => es.reduce((n, e) => n + ("items" in e ? count(e.items) : 1), 0);
   assert.ok(count(s) > 100, "the live fixture holds the real menu");
 });

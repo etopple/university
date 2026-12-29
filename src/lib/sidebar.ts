@@ -70,7 +70,8 @@ export const topicUrl = (label: string) => `/topics/${topicSlug(label)}/`;
  */
 export function topicPage(sidebar: Entry[], slug: string) {
   const g = sidebar.filter(isGroup).find((e) => topicSlug(e.label) === slug);
-  return g && { label: g.label, items: g.items.map((e) => (isGroup(e) ? { ...card(e), href: topicUrl(e.label) } : card(e))) };
+  // A subgroup (old menu only) opens its own first page: only top-level groups have topic pages.
+  return g && { label: g.label, items: g.items.map(card) };
 }
 
 /**
