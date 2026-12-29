@@ -26,6 +26,8 @@ const t = Astro.locals.t;
 </site-search>
 
 <script>
+  import { resultView, type SearchResult } from "../lib/search-view";
+
   class SiteSearch extends HTMLElement {
     connectedCallback() {
       const open = this.querySelector<HTMLButtonElement>("button[data-open-modal]")!;
@@ -50,6 +52,14 @@ const t = Astro.locals.t;
         const k = open.querySelector("kbd kbd");
         if (k) k.textContent = "⌘";
       }
+      // The search field on the home and 404 pages hands its text to this dialog.
+      document.addEventListener("university:search", (e) => {
+        const q = (e as CustomEvent<{ q?: string }>).detail?.q ?? "";
+        if (!dialog.open) show();
+        input.value = q;
+        input.setSelectionRange(q.length, q.length);
+        input.dispatchEvent(new Event("input"));
+      });
       window.addEventListener("keydown", (e) => {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
           e.preventDefault();
@@ -75,25 +85,29 @@ const t = Astro.locals.t;
             const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
             const data = await r.json();
             if (mine !== seq) return;
-            const results: { title: string; url: string; snippet: string }[] = data.results ?? [];
+            const results: SearchResult[] = data.results ?? [];
             status.textContent = data.error ?? (results.length ? "" : `No results for “${q}”`);
             for (const res of results) {
+              const view = resultView(res);
               const li = document.createElement("li");
               const a = document.createElement("a");
               a.href = res.url;
+              if (view.section) {
+                const section = document.createElement("span");
+                section.className = "search-section";
+                section.textContent = view.section;
+                a.append(section);
+              }
               const title = document.createElement("span");
               title.className = "search-title";
-              title.textContent = res.title;
-              const snip = document.createElement("span");
-              snip.className = "search-snippet";
-              // EmDash already escapes the indexed text; escape again anyway and
-              // allow back only the <mark> tags around matches.
-              snip.innerHTML = String(res.snippet ?? "")
-                .replace(/&(?!(amp|lt|gt|quot|#39);)/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/&lt;(\/?)mark&gt;/g, "<$1mark>");
-              a.append(title, snip);
+              title.innerHTML = view.titleHtml;
+              a.append(title);
+              if (view.snippetHtml) {
+                const snip = document.createElement("span");
+                snip.className = "search-snippet";
+                snip.innerHTML = view.snippetHtml;
+                a.append(snip);
+              }
               li.append(a);
               list.append(li);
             }
@@ -207,40 +221,6 @@ const t = Astro.locals.t;
   .search-status:empty {
     display: none;
   }
-  .search-results {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-  .search-results a {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.75rem 1rem;
-    border: 1px solid var(--sl-color-gray-5);
-    border-radius: 0.5rem;
-    background-color: var(--sl-color-black);
-    color: var(--sl-color-gray-2);
-    text-decoration: none;
-  }
-  .search-results a:hover,
-  .search-results a:focus-visible {
-    border-color: var(--sl-color-accent);
-  }
-  .search-title {
-    color: var(--sl-color-white);
-    font-weight: 600;
-  }
-  .search-snippet {
-    font-size: var(--sl-text-sm);
-  }
-  .search-snippet :global(mark) {
-    background-color: var(--sl-color-accent-low);
-    color: var(--sl-color-white);
-  }
   @media (min-width: 50rem) {
     .search-form input {
       width: 100%;
@@ -254,5 +234,63 @@ const t = Astro.locals.t;
       min-height: 15rem;
       max-height: calc(100% - 8rem);
     }
+  }
+</style>
+
+<!--
+  Result items are made in the browser, after the page is built, so they never carry
+  Astro's scope attribute: their rules must be global (issue #41).
+-->
+<style is:global>
+  site-search .search-results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  site-search .search-results li {
+    margin: 0;
+  }
+  site-search .search-results a {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    background-color: var(--sl-color-black);
+    color: var(--sl-color-gray-2);
+    text-decoration: none;
+    line-height: 1.4;
+  }
+  site-search .search-results a:hover,
+  site-search .search-results a:focus-visible {
+    border-color: var(--sl-color-accent);
+    background-color: var(--sl-color-accent-low);
+  }
+  site-search .search-results a:focus-visible {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: 2px;
+  }
+  site-search .search-section {
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+  }
+  site-search .search-title {
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+  site-search .search-snippet {
+    font-size: var(--sl-text-sm);
+  }
+  site-search .search-results mark {
+    background-color: transparent;
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--sl-color-accent);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.2em;
   }
 </style>

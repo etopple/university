@@ -2,7 +2,8 @@
 // lives under /_emdash, which Cloudflare Access keeps for staff, so the public
 // search box calls this route instead. Published content only, read-only.
 import type { APIRoute } from "astro";
-import { search } from "emdash";
+import { getMenu, search } from "emdash";
+import { clientOrder, menuToSidebar, sectionTrails } from "../../lib/sidebar";
 
 export const prerender = false;
 
@@ -17,12 +18,18 @@ export const GET: APIRoute = async ({ url, locals }) => {
     // Plain words only: FTS5 operators and quotes from the box are stripped.
     const terms = q.replace(/[^\p{L}\p{N}\s'-]/gu, " ").split(/\s+/).filter(Boolean).map((t) => `"${t.replace(/"/g, "")}"*`);
     if (!terms.length) return json({ results: [] });
-    const r = await search(terms.join(" "), { collections: ["docs"], status: "published", limit: 12 });
+    const [r, menu] = await Promise.all([
+      search(terms.join(" "), { collections: ["docs"], status: "published", limit: 12 }),
+      // The section names under each result (issue #41). Search still works without the menu.
+      getMenu("docs-sidebar").catch(() => null),
+    ]);
+    const trails = sectionTrails(clientOrder(menuToSidebar(menu?.items ?? [])));
     return json({
       results: r.items.map((it) => ({
         title: it.title ?? it.slug,
         url: it.slug === "index" ? "/" : `/${it.slug}/`,
         snippet: it.snippet ?? "",
+        section: (trails.get(it.slug === "index" ? "/" : `/${it.slug}`) ?? []).join(" › "),
       })),
     });
   } catch (e) {
