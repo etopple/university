@@ -62,7 +62,9 @@ export const CLIENT_ORDER = [
 /**
  * Put the sections in client order (issue #42): self-help guides first.
  * A top-level group that only holds listed sections (today "Education") is a container:
- * its sections move up one level and the empty container goes. Top-level page links
+ * its sections move up one level and the empty container goes. If an editor adds a section
+ * to it that is not in CLIENT_ORDER, it is no longer lifted and shows again as one group:
+ * add the new section's landing page to CLIENT_ORDER. Top-level page links
  * (the home page) stay first. Page URLs do not change; only the menu order does.
  */
 export function clientOrder(sidebar: Entry[], order: string[] = CLIENT_ORDER): Entry[] {

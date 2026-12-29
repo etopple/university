@@ -276,7 +276,8 @@ const t = Astro.locals.t;
   }
   site-search .search-section {
     font-size: var(--sl-text-xs);
-    color: var(--sl-color-gray-3);
+    /* gray-2: gray-3 on a hovered result in dark mode is below 4.5:1. */
+    color: var(--sl-color-gray-2);
   }
   site-search .search-title {
     color: var(--sl-color-white);

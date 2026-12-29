@@ -41,6 +41,8 @@ const plan = renderPlan(data?.body, { stepHints: data?.legacy_source ? (STEP_HIN
 if (!entry) Astro.response.status = is404Page ? 200 : 404;
 
 // The "On this page" rail only helps when a page has two or more headings (issue #51).
+// Count H2 and H3 only: those are the levels Starlight lists in the rail.
+const railHeadings = plan.headings.filter((h) => h.depth === 2 || h.depth === 3).length;
 // No "Edit page" link: it led visitors to the staff sign-in (issue #48). Staff open /_emdash/admin.
 const frontmatter = entry
   ? {
@@ -48,7 +50,7 @@ const frontmatter = entry
       description: data!.description || undefined,
       template: (data!.template === "splash" ? "splash" : "doc") as "doc" | "splash",
       editUrl: false as const,
-      tableOfContents: isHome || plan.headings.length < 2 ? (false as const) : undefined,
+      tableOfContents: isHome || railHeadings < 2 ? (false as const) : undefined,
       ...(isHome ? { prev: false as const, next: false as const } : {}),
       lastUpdated: data!.updatedAt ? new Date(data!.updatedAt) : undefined,
       head: isTestPage(slug) ? [{ tag: "meta" as const, attrs: { name: "robots", content: "noindex" } }] : [],
