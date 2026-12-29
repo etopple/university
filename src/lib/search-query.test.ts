@@ -30,6 +30,7 @@ const PAGES: Record<string, string> = {
   rock: "Rock and roll on the C:/ drive (a test page)",
   dont: "Don't click a suspicious link",
   senor: "Señor García can sign-in from Ελλάδα",
+  senal: "Señal of the Wi-Fi network",
 };
 for (const [id, t] of Object.entries(PAGES)) db.prepare("INSERT INTO f VALUES (?, ?)").run(id, t);
 const run = (match: string): string[] =>
@@ -68,27 +69,31 @@ test("every special character a person may type gives results, never an error", 
   assert.deepEqual(site("Ελλάδα"), ["senor"]);
 });
 
-test("EmDash never sees an operator word in what the site sends", () => {
-  const pattern = new RegExp(src.match(/const FTS_OPERATORS_PATTERN = \/(.*)\/(\w*);/)![1], "i");
-  for (const b of ["señor sign-in", "Ελλάδαor x", "x١and y", "rock-and-roll", "NEAR", "a-not-b", "éandé", "orange notebook"]) {
-    assert.doesNotMatch(searchQuery(b), pattern, b);
+test("where EmDash sees an operator, the site sends barewords only", () => {
+  for (const b of ["señor sign-in", "Ελλάδαor x", "x١and y", "rock-and-roll", "a-not-b", "éandé", "don't ñor", "señor wi-fi"]) {
+    const q = searchQuery(b);
+    assert.match(q, /^[\p{L}\p{N}*+ ]*$/u, b);
+    assert.doesNotMatch(q, /(^|\s)(AND|OR|NOT|NEAR)(\s|\*|$)/, b);
   }
-  assert.equal(searchQuery("orange notebook android"), "orange notebook android", "words that only start with an operator stay whole");
+  assert.equal(searchQuery("señor sign-in"), "señor* sign + in*");
+  assert.equal(searchQuery("rock-and-roll"), "rock* roll*");
+  assert.equal(searchQuery("orange notebook android"), "orange notebook android", "no operator: plain words");
 });
 
 test("a normal query gives the same results as before", () => {
-  for (const b of ["printer", "common", "outlook slow", "sign-in", "mapped network drive", "password change", "print", "don't", "connect"]) {
+  for (const b of ["printer", "common", "outlook slow", "sign-in", "mapped network drive", "password change", "print", "don't", "connect", "señor", "señ", "Ελλάδα", "señor garcía", "wi-fi"]) {
     assert.deepEqual(site(b), before(b), b);
   }
   assert.deepEqual(site("sign-in"), ["senor", "signin"]);
+  assert.deepEqual(site("señor"), ["senor"], "señor does not also find señal");
+  assert.deepEqual(site("señor sign-in"), ["senor"]);
   assert.deepEqual(site("print"), ["printer"]);
 });
 
 test("searchQuery keeps words and drops operators and symbols", () => {
   assert.equal(searchQuery("sign-in and common"), "sign-in common");
   assert.equal(searchQuery('"quoted" (x) a*b c:d e/f g+h'), "quoted x a b c d e f g h");
-  assert.equal(searchQuery("rock-and-roll"), "rock roll");
   assert.equal(searchQuery("NEAR not Or AND"), "");
-  assert.equal(searchQuery("señor"), "señ");
+  assert.equal(searchQuery("señor"), "señor*");
   assert.equal(searchQuery("'-in-' don't"), "in don't");
 });
