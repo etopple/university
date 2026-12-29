@@ -166,10 +166,16 @@ def apply_draft(cms, a, log=print):
             continue
         try:
             if src in have:
-                st = "unchanged" if have[src].get("destination") == dst else "skipped"
-                write(op="redirect", source=src, destination=dst, status=st, existing=have[src])
-                if st == "skipped":
-                    skipped.append((path, "redirect", "a different redirect exists"))
+                h = have[src]
+                ok = h.get("destination") == dst and h.get("enabled", True) and int(h.get("type") or 301) == 301
+                st = "unchanged" if ok else "skipped"
+                write(op="redirect", source=src, destination=dst, status=st, existing=h)
+                if not ok:
+                    # Never take a page down unless an enabled 301 to the reviewed target is in place.
+                    skipped.append((path, "redirect", "a different or disabled redirect exists; page left published"))
+                    write(op="unpublish", path=path, status="skipped", reason="redirect is not the reviewed enabled 301")
+                    tally["skipped"] += 1
+                    continue
             else:
                 if not dry:
                     cms.call("POST", "/redirects", {"source": src, "destination": dst, "type": 301, "enabled": True})

@@ -135,6 +135,33 @@ class LinkTarget(unittest.TestCase):
             h(self.page("Something else"), item, "t")
 
 
+class ExactlyOnce(unittest.TestCase):
+    """Review of PR 78 (P1-a, P1-b): a change applies only when the old text is there exactly once."""
+
+    def img(self, caption):
+        return {"_type": "image", "_key": "i", "asset": {"url": "https://x/a.png"}, "caption": caption}
+
+    def test_overlapping_matches_skip(self):
+        with self.assertRaises(Skip):
+            replace_text([blk("a", ("Then go go go now", []))], "go go", "go", "t")
+        with self.assertRaises(Skip):
+            replace_text([blk("a", ("aaa", []))], "aa", "b", "t")
+
+    def test_twice_in_text_does_not_fall_back_to_caption(self):
+        body = [blk("a", ("Click Save.", [])), blk("b", ("Click Save.", [])), self.img("Click Save.")]
+        with self.assertRaises(Skip):
+            replace_text(body, "Click Save.", "Press Save.", "t")
+
+    def test_once_in_text_and_once_in_caption_skips(self):
+        body = [blk("a", ("Click Save.", [])), self.img("Click Save.")]
+        with self.assertRaises(Skip):
+            replace_text(body, "Click Save.", "Press Save.", "t")
+
+    def test_caption_only_still_works(self):
+        body, _ = replace_text([blk("a", ("Other text", [])), self.img("Click Save.")], "Click Save.", "Press Save.", "t")
+        self.assertEqual(body[1]["caption"], "Press Save.")
+
+
 class LeadingDivider(unittest.TestCase):
     def test_only_first_block(self):
         from plan import h_delete_leading_break

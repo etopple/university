@@ -27,6 +27,15 @@ class Skip(Exception):
     pass
 
 
+class NotFound(Skip):
+    """The old text is not in the page text at all."""
+
+
+def count_overlapping(target, hay):
+    """Start of every match, overlapping ones too ("aa" is twice in "aaa")."""
+    return [m.start() for m in re.finditer("(?=" + re.escape(target) + ")", hay)]
+
+
 def nfc(s):
     return unicodedata.normalize("NFC", s or "")
 
@@ -73,9 +82,9 @@ def locate_chars(body, old):
                 continue
             chars.append((ch, bi, off))
     hay = "".join(c[0] for c in chars)
-    hits = [m.start() for m in re.finditer(re.escape(target), hay)]
+    hits = count_overlapping(target, hay)
     if not hits:
-        raise Skip("old text not found in the stored page text")
+        raise NotFound("old text not found in the stored page text")
     if len(hits) > 1:
         raise Skip(f"old text found {len(hits)} times on the page")
     return [(c[1], c[2]) for c in chars[hits[0]:hits[0] + len(target)]]
@@ -273,8 +282,11 @@ def replace_text(body, old, new, seed):
         raise Skip("new text has line breaks or a list; needs a page-specific step")
     try:
         match = locate_chars(body, old)
-    except Skip as e:
+    except NotFound as e:
         return replace_caption(body, old, new, e)
+    in_captions = caption_count(body, old)
+    if in_captions:
+        raise Skip(f"old text found once in the page text and {in_captions} times in picture captions")
     old_n = nows(old)
     npos = _nows_positions(new)
     new_n = "".join(c for c, _ in npos)
@@ -333,10 +345,18 @@ def replace_text(body, old, new, seed):
                   "blocks_removed": len(body) - len(keep), "rewrite": rewrite}
 
 
+def caption_count(body, old):
+    """How many times old appears in picture captions (whitespace ignored, overlaps counted)."""
+    target = nows(old)
+    return sum(len(count_overlapping(target, nows(b["caption"])))
+               for b in body if b.get("_type") == "image" and b.get("caption"))
+
+
 def replace_caption(body, old, new, why):
-    """The old text is not in the page text: accept it only if it is exactly one picture's caption."""
+    """The old text is not in the page text: accept it only if it is exactly one picture's
+    whole caption and appears nowhere else in any caption."""
     hits = [i for i, b in enumerate(body) if b.get("_type") == "image" and b.get("caption") and norm(b["caption"]) == norm(old)]
-    if len(hits) != 1:
+    if len(hits) != 1 or caption_count(body, old) != 1:
         raise why
     body = copy.deepcopy(body)
     was = body[hits[0]]["caption"]
