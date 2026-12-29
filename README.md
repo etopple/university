@@ -29,7 +29,7 @@ All pages live under `src/content/docs/`. The directory layout drives the URL:
 | File | URL |
 | --- | --- |
 | `src/content/docs/index.md` | `/` |
-| `src/content/docs/team/meet-the-team.md` | `/team/meet-the-team` |
+| `src/content/docs/education/self-help-guides/index.md` | `/education/self-help-guides/` |
 | `src/content/docs/policies/policies/index.md` | `/policies/policies/` |
 
 Frontmatter is optional. The most useful keys:
