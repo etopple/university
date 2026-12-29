@@ -142,6 +142,28 @@ class Build(unittest.TestCase):
         with self.assertRaisesRegex(Stop, "in no group"):
             self.run_build(d)
 
+    def test_stops_on_unsafe_drafts(self):
+        d = draft()
+        d["merges"][0]["parts"].pop(0)
+        with self.assertRaisesRegex(Stop, "host page is not in its own parts"):
+            self.run_build(d)
+        d = draft()
+        del d["merges"][0]["parts"][1]["drop"]["k1"]["text"]
+        with self.assertRaisesRegex(Stop, "no expected text"):
+            self.run_build(d)
+        d = draft()
+        d["merges"][0]["parts"][1]["box"] = [["caution", ["k6", "k1"]]]
+        with self.assertRaisesRegex(Stop, "does not start and end on placed blocks"):
+            self.run_build(d)
+        d = draft()
+        d["merges"][0]["parts"][1]["heading"] = "Renamed"
+        with self.assertRaisesRegex(Stop, "no heading with that id"):
+            # g/other links to /g/host/#child, which a renamed section no longer has
+            from regroup import check
+            man, docs, menu, red, _ = self.run_build()
+            docs["g/host"]["data"]["body"] = [b for b in docs["g/host"]["data"]["body"] if regroup.block_text(b) != "Child"]
+            check(docs, red, menu, draft())
+
     def test_toc_and_box(self):
         d = draft()
         d["merges"][0]["toc"] = "auto"

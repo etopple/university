@@ -185,6 +185,8 @@ def assemble(merge, docs, hints_for, report):
         sources.setdefault(s, {"used": set(), "drop": {}})
         for k, d in (p.get("drop") or {}).items():
             sources[s]["drop"][k] = d
+    if host not in sources:
+        raise Stop(f"{host}: the host page is not in its own parts; its text would be lost")
     baked = {s: bake_hints(docs[s]["data"].get("body") or [], hints_for(s)) for s in sources}
     # Every dropped block must still be there with the text the draft saw.
     for s, info in sources.items():
@@ -193,7 +195,9 @@ def assemble(merge, docs, hints_for, report):
             if k not in byk:
                 raise Stop(f"{host}: {s} has no block {k} to drop")
             want = (d or {}).get("text")
-            if want is not None and nows(text_prefix(byk[k])) != nows(want):
+            if want is None:
+                raise Stop(f"{host}: drop of {s} block {k} has no expected text")
+            if nows(text_prefix(byk[k])) != nows(want):
                 raise Stop(f"{host}: {s} block {k} changed: {text_prefix(byk[k])!r} != {want!r}")
 
     used_keys = set()
@@ -238,6 +242,10 @@ def assemble(merge, docs, hints_for, report):
         shift = (level + 1 - min(lv)) if (p.get("heading") and lv) else 0
         restyle = p.get("restyle") or {}
         boxes = {keys[0]: (variant, keys[-1]) for variant, keys in (p.get("box") or [])}
+        picked_keys = [src[i].get("_key") for i in picked]
+        for variant, keys in (p.get("box") or []):
+            if keys[0] not in picked_keys or keys[-1] not in picked_keys or picked_keys.index(keys[-1]) < picked_keys.index(keys[0]):
+                raise Stop(f"{host}: box {keys} of {s} does not start and end on placed blocks")
         box_end = {}
         for i in picked:
             b = copy.deepcopy(src[i])
@@ -497,6 +505,10 @@ def check(docs, redirects, menu, draft):
                 n = norm_href(h, path_of(s))
                 if n and (n[0] in srcs or (n[0] in every and n[0] not in pub)):
                     raise Stop(f"{s}: link {h} points to a redirect or to a page that is not published")
+                if n and n[1] and n[0] in pub:
+                    other = docs[slug_of(n[0])]["data"].get("body") or []
+                    if n[1][1:] not in {a for _, _, _, a in anchors(other)}:
+                        raise Stop(f"{s}: link {h} has no heading with that id on {n[0]}")
 
 
 def write_target(export_dir, out_dir, man, docs, menu, redirects, draft_path):
