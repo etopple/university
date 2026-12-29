@@ -185,6 +185,27 @@ def h_safe_link(body, item, seed):
     return body, {"link_text": text, "new_href": href, "old_href": "(Outlook Safe Links address, not copied)"}
 
 
+def h_text_and_link_target(bad_part, new_href):
+    """Change the text, then fix the one link whose target holds bad_part.
+
+    If an earlier run already changed the text, only the link target is fixed."""
+    def h(body, item, seed):
+        try:
+            body, detail = replace_text(body, item["old"], item["new"], seed)
+        except Skip:
+            locate(body, item["new"])  # raises Skip unless the new text is there exactly once
+            body, detail = copy.deepcopy(body), {"text": "already changed"}
+        hits = [d for b in body if is_text_block(b) for d in b.get("markDefs") or []
+                if d.get("_type") == "link" and bad_part in (d.get("href") or "")]
+        if len(hits) != 1:
+            raise Skip(f"expected 1 link with {bad_part!r} in its target, found {len(hits)}")
+        old_href = hits[0]["href"]
+        hits[0]["href"] = new_href
+        detail = dict(detail, old_href=old_href, new_href=new_href)
+        return body, detail
+    return h
+
+
 def h_company_portal(body, item, seed):
     """Keep page: intro + 4 bullet steps; each of the 3 screenshots stays after its step."""
     want = [nows(x) for x in ("Download the Microsoft Company Portal from the app store",
@@ -249,6 +270,9 @@ SPECIAL = {
     ],
     "/education/self-help-guides/office-365-guides/mobile-phone-setup/microsoft-company-portal/": [
         ("Company Portal merge (keep this page)", None, h_company_portal)],
+    "/education/self-help-guides/etop-tools/secure-remote-connection/screen-connect/": [
+        ("Leftover or broken text", "Navigate to https://etopclient.screenconnect.com",
+         h_text_and_link_target("etopclient.screenconnect.com&", "https://etopclient.screenconnect.com"))],
 }
 
 

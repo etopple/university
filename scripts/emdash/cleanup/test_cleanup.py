@@ -117,5 +117,23 @@ class TextEdits(unittest.TestCase):
                          [("Next article:", ["strong"]), (" Change the default app", [])])
 
 
+class LinkTarget(unittest.TestCase):
+    BAD = "https://x.example.com&#x20"
+
+    def page(self, text):
+        return [blk("a", (text, ["L"]), defs=[{"_type": "link", "_key": "L", "href": self.BAD}])]
+
+    def test_text_and_target(self):
+        from plan import h_text_and_link_target
+        h = h_text_and_link_target("x.example.com&", "https://x.example.com")
+        item = {"old": "Navigate to https://x.example.com&#x20;", "new": "Go to https://x.example.com"}
+        for start in ("Navigate to https://x.example.com&#x20;", "Go to https://x.example.com"):
+            body, detail = h(self.page(start), item, "t")
+            self.assertEqual(body[0]["markDefs"][0]["href"], "https://x.example.com")
+            self.assertEqual(block_text(body[0]), "Go to https://x.example.com")
+        with self.assertRaises(Skip):
+            h(self.page("Something else"), item, "t")
+
+
 if __name__ == "__main__":
     unittest.main()
