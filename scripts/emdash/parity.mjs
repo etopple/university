@@ -43,7 +43,7 @@ const ACCEPTED_NEW_PREFIXES = [
 const ACCEPTED = {
   "/policies/policies/patching/immybot-maintenance-emails": {
     problem: "list structure differs",
-    why: "source writes steps 1/2/3 as three one-item lists with the screenshot between them; the theme shows each screenshot inside its step (same numbers, same order)",
+    why: "source writes steps 1/2/3 as three one-item lists with the screenshot between them; the theme shows each screenshot inside its step (same numbers, same order). Since the regroup (2026-12) this page is a 301 to /policies/policies/patching/, which holds the same steps",
   },
   "/education/etop-process/how-to-edit-university-pages": {
     problem: "status 404 -> 200",

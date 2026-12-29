@@ -6,7 +6,7 @@ import { getEmDashEntry, getMenu } from "emdash";
 import PtNodes from "../components/pt/PtNodes.astro";
 import { renderPlan, type StepHints } from "../lib/pt";
 import STEP_HINTS from "../_generated/step-hints.json";
-import { clientOrder, menuToSidebar, sectionChildren, topGuides, topSections } from "../lib/sidebar";
+import { menuToSidebar, sectionChildren, topGuides, topicPage, topSections } from "../lib/sidebar";
 import SectionCards from "../components/site/SectionCards.astro";
 import HelpPanel from "../components/site/HelpPanel.astro";
 import { isTestPage } from "../lib/all-docs";
@@ -17,10 +17,12 @@ const raw = (Astro.params.slug ?? "").replace(/\/+$/, "");
 const slug = raw === "" ? "index" : raw;
 // The old site served its 404 page at /404 with status 200.
 const is404Page = raw === "404";
+// Topic pages (/topics/<group>/) are built from the menu, not stored in the CMS.
+const topicSlug = raw.match(/^topics\/([a-z0-9-]+)$/)?.[1];
 
 type Doc = { id?: string; title: string; description?: string; body?: unknown; template?: string; updatedAt?: Date; legacy_source?: string };
 const [{ entry, error }, menu] = await Promise.all([
-  is404Page || (slug === "index" && raw !== "") ? Promise.resolve({ entry: null, error: undefined }) : getEmDashEntry("docs", slug),
+  is404Page || topicSlug || (slug === "index" && raw !== "") ? Promise.resolve({ entry: null, error: undefined }) : getEmDashEntry("docs", slug),
   getMenu("docs-sidebar"),
 ]);
 if (error) {
@@ -32,13 +34,15 @@ if (error) {
 // migrated content ("vision.md") resolve against that URL.
 if (entry && !Astro.url.pathname.endsWith("/")) return Astro.redirect(`/${slug === "index" ? "" : slug + "/"}${Astro.url.search}`, 308);
 
-// Groups closed, sections in client order (issue #42).
-const sidebar = clientOrder(menuToSidebar(menu?.items ?? []));
+// Groups closed, in the CMS menu order (issue #42, regroup 2026-12).
+const sidebar = menuToSidebar(menu?.items ?? []);
+const topic = topicSlug ? topicPage(sidebar, topicSlug) : undefined;
+if (topic && !Astro.url.pathname.endsWith("/")) return Astro.redirect(`/topics/${topicSlug}/${Astro.url.search}`, 308);
 const isHome = !!entry && slug === "index";
 const data = entry?.data as Doc | undefined;
 // Migrated pages: where each screenshot sat inside its step (survives editor saves).
 const plan = renderPlan(data?.body, { stepHints: data?.legacy_source ? (STEP_HINTS as Record<string, StepHints>)[data.legacy_source] : undefined });
-if (!entry) Astro.response.status = is404Page ? 200 : 404;
+if (!entry) Astro.response.status = is404Page || topic ? 200 : 404;
 
 // The "On this page" rail only helps when a page has two or more headings (issue #51).
 // Count H2 and H3 only: those are the levels Starlight lists in the rail.
@@ -54,6 +58,15 @@ const frontmatter = entry
       ...(isHome ? { prev: false as const, next: false as const } : {}),
       lastUpdated: data!.updatedAt ? new Date(data!.updatedAt) : undefined,
       head: isTestPage(slug) ? [{ tag: "meta" as const, attrs: { name: "robots", content: "noindex" } }] : [],
+    }
+  : topic
+  ? {
+      title: topic.label,
+      template: "doc" as const,
+      editUrl: false as const,
+      tableOfContents: false as const,
+      prev: false as const,
+      next: false as const,
     }
   : {
       title: "Page not found",
@@ -75,6 +88,8 @@ const bodyEmpty = plan.nodes.length === 0;
   {
     entry ? (
       <PtNodes nodes={plan.nodes} />
+    ) : topic ? (
+      <SectionCards heading="Guides" items={topic.items} flush />
     ) : (
       <>
         <p class="not-found-lead">We couldn't find that page. It may have moved.</p>
