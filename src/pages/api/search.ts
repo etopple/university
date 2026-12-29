@@ -3,6 +3,7 @@
 // search box calls this route instead. Published content only, read-only.
 import type { APIRoute } from "astro";
 import { getMenu, search } from "emdash";
+import { searchQuery } from "../../lib/search-query";
 import { clientOrder, menuToSidebar, sectionTrails } from "../../lib/sidebar";
 
 export const prerender = false;
@@ -15,11 +16,11 @@ export const GET: APIRoute = async ({ url, locals }) => {
   if (q.length < 2) return json({ results: [] });
   try {
     await (locals as { emdash?: { ensureSearchHealthy?: () => Promise<void> } }).emdash?.ensureSearchHealthy?.();
-    // Plain words only: FTS5 operators and quotes from the box are stripped.
-    const terms = q.replace(/[^\p{L}\p{N}\s'-]/gu, " ").split(/\s+/).filter(Boolean).map((t) => `"${t.replace(/"/g, "")}"*`);
-    if (!terms.length) return json({ results: [] });
+    // Plain words only. EmDash quotes each word; no operator or symbol reaches FTS5.
+    const query = searchQuery(q);
+    if (!query) return json({ results: [] });
     const [r, menu] = await Promise.all([
-      search(terms.join(" "), { collections: ["docs"], status: "published", limit: 12 }),
+      search(query, { collections: ["docs"], status: "published", limit: 12 }),
       // The section names under each result (issue #41). Search still works without the menu.
       getMenu("docs-sidebar").catch(() => null),
     ]);
