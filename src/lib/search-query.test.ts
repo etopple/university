@@ -29,6 +29,7 @@ const PAGES: Record<string, string> = {
   drive: "Mapped network drive does not connect",
   rock: "Rock and roll on the C:/ drive (a test page)",
   dont: "Don't click a suspicious link",
+  senor: "Señor García can sign-in from Ελλάδα",
 };
 for (const [id, t] of Object.entries(PAGES)) db.prepare("INSERT INTO f VALUES (?, ?)").run(id, t);
 const run = (match: string): string[] =>
@@ -51,6 +52,7 @@ test("every special character a person may type gives results, never an error", 
     "(printer) issues", "printer AND issues", "printer OR outlook", "NOT printer", "printer NEAR issues",
     "rock-and-roll", "near", "and or not", "---", "'", '"', "*", "^printer", "printer^2", "a/b\\c", "100%", "#printer", "sign‑in",
     "printer; DROP TABLE f", "outlook {slow}", "outlook [slow]", "outlook <slow>", "t:printer", "-printer", "printer-", "émoji 😀 printer",
+    "señor sign-in", "sign-in señor", "señor 1-2", "señor don't", "Ελλάδαor sign-in", "x١and sign-in", "ANDroid-or", "notnear-near",
   ];
   for (const b of boxes) assert.doesNotThrow(() => site(b), b);
   assert.deepEqual(site("printer AND issues"), ["printer"]);
@@ -62,13 +64,23 @@ test("every special character a person may type gives results, never an error", 
   assert.deepEqual(site("C:/ drive"), ["drive", "rock"]);
   assert.deepEqual(site("and or not"), []);
   assert.deepEqual(site("---"), []);
+  assert.deepEqual(site("señor sign-in"), ["senor"], "a word with an accent next to an operator letter pair");
+  assert.deepEqual(site("Ελλάδα"), ["senor"]);
+});
+
+test("EmDash never sees an operator word in what the site sends", () => {
+  const pattern = new RegExp(src.match(/const FTS_OPERATORS_PATTERN = \/(.*)\/(\w*);/)![1], "i");
+  for (const b of ["señor sign-in", "Ελλάδαor x", "x١and y", "rock-and-roll", "NEAR", "a-not-b", "éandé", "orange notebook"]) {
+    assert.doesNotMatch(searchQuery(b), pattern, b);
+  }
+  assert.equal(searchQuery("orange notebook android"), "orange notebook android", "words that only start with an operator stay whole");
 });
 
 test("a normal query gives the same results as before", () => {
   for (const b of ["printer", "common", "outlook slow", "sign-in", "mapped network drive", "password change", "print", "don't", "connect"]) {
     assert.deepEqual(site(b), before(b), b);
   }
-  assert.deepEqual(site("sign-in"), ["signin"]);
+  assert.deepEqual(site("sign-in"), ["senor", "signin"]);
   assert.deepEqual(site("print"), ["printer"]);
 });
 
@@ -77,5 +89,6 @@ test("searchQuery keeps words and drops operators and symbols", () => {
   assert.equal(searchQuery('"quoted" (x) a*b c:d e/f g+h'), "quoted x a b c d e f g h");
   assert.equal(searchQuery("rock-and-roll"), "rock roll");
   assert.equal(searchQuery("NEAR not Or AND"), "");
+  assert.equal(searchQuery("señor"), "señ");
   assert.equal(searchQuery("'-in-' don't"), "in don't");
 });
