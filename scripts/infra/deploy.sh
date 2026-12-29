@@ -56,6 +56,11 @@ npm run build
 built=$(node -e "console.log(require('./dist/server/wrangler.json').name)")
 want=$([[ "$ENV" == preview ]] && echo university-emdash-preview || echo university-emdash)
 [[ "$built" == "$want" ]] || { echo "build targeted $built, expected $want" >&2; exit 1; }
+# A file in dist/client is served before the Worker. The sitemaps and robots.txt come from the
+# Worker (issue #35); a build-time copy would hide them (EmDash 1.7+ with Starlight's sitemap).
+for f in sitemap-index.xml sitemap-0.xml sitemap.xml robots.txt; do
+  [[ ! -e "dist/client/$f" ]] || { echo "REFUSED: the build wrote dist/client/$f, which hides the Worker's /$f" >&2; exit 1; }
+done
 # The routes in the built config are what wrangler deploy will claim (issue #29): preview none,
 # production exactly the two university hosts, each as a Worker custom domain (issue #20).
 # A zone route ("host/*") is refused: it would put back the routes removed in #20.

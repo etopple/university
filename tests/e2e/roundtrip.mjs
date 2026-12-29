@@ -117,10 +117,18 @@ async function roundtrip(page, base, doc) {
   await page.waitForTimeout(500);
   const nodes = await page.evaluate(() => document.querySelector(".ProseMirror").querySelectorAll("img").length);
   if (nodes !== imagesBefore) return { target, error: `image count changed in the editor (${imagesBefore} -> ${nodes}); nothing saved` };
+  // Wait for the save itself. EmDash 1.8 no longer shows a "Saved" button after a save, and it
+  // hides the Save button while the page has a draft: there, Ctrl+S saves the pending changes.
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === `/_emdash/api/content/docs/${doc.id}` && r.request().method() === "PUT", { timeout: 30_000 });
   const save = page.locator('form button[type="submit"]').first();
-  if (await save.isDisabled()) return { target: target || "end of document", error: "save stayed disabled after the edit (editor saw no change)" };
-  await save.click();
-  await page.getByRole("button", { name: "Saved" }).first().waitFor({ timeout: 30_000 });
+  if (await save.count()) {
+    if (await save.isDisabled()) return { target: target || "end of document", error: "save stayed disabled after the edit (editor saw no change)" };
+    await save.click();
+  } else {
+    await page.keyboard.press("Control+s");
+  }
+  const saveStatus = (await saved).status();
+  if (saveStatus !== 200) return { target: target || "end of document", error: `save returned ${saveStatus}` };
   const published = page.waitForResponse((r) => /\/_emdash\/api\/content\/docs\/[^/]+\/publish$/.test(new URL(r.url()).pathname) && r.request().method() === "POST", { timeout: 30_000 });
   await page.getByRole("button", { name: /^Publish (now|changes)$/ }).first().click();
   const confirm = page.getByRole("dialog").getByRole("button", { name: /^Publish (now|changes)$/ });
