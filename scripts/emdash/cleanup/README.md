@@ -32,11 +32,49 @@ python batch2.py apply --draft <DRAFT_DIR> --log <LOG> --all --dry-run --offline
 `undo` (same as `restore`) makes the docs, menu and redirects equal an export. It does not
 delete pages that exist only on the target. It lists them.
 
+## Regroup (merge pages, retire section intros, new menu)
+`regroup.py` works offline. It reads an export and a draft (`regroup.json`) and writes a
+TARGET folder in the export format. The target holds the merged page bodies, the new
+titles, the pages that go (unpublished, never deleted), one 301 for each page that goes,
+the re-pointed old redirects and the new menu. Nothing goes to a site until you run
+restore with the target.
+
+```
+python regroup.py build --from <EXPORT_DIR> --draft <regroup.json> --out <TARGET_DIR> --report <REPORT.json>
+browser-harness -f batch2.py restore --site preview --from <TARGET_DIR> --log <LOG> --dry-run
+browser-harness -f batch2.py restore --site preview --from <TARGET_DIR> --log <LOG> --pages host,merged-a,merged-b
+browser-harness -f batch2.py restore --site preview --from <TARGET_DIR> --log <LOG>
+browser-harness -f batch2.py undo --site preview --from <EXPORT_DIR> --log <LOG>
+```
+
+The build stops and writes nothing when the export does not match the draft:
+- a page or a block is missing;
+- a block to drop has other text;
+- a source block is neither placed nor dropped;
+- a link would point to a redirect or to an unpublished page;
+- a `#section` link has no heading with that id;
+- a redirect does not end on a published page or topic page in one hop;
+- a menu entry points to a page that is not published.
+
+The report lists each dropped block with its reason, each added list or box, each changed
+link and each new title.
+
+Restore order:
+1. Restore creates and updates the redirects first.
+2. It reads the redirects back from the site.
+3. It unpublishes a page only when the site has that page's redirect to the planned
+   destination.
+4. It deletes redirects that the export does not have last.
+
+With `--pages`, restore changes only those pages and the redirects from them. It does not
+change the menu.
+
 ## Checks
 - `snapshot.py` reads the public pages (GET only) and stores the main content of each page.
 - `explain.py` compares two snapshots and links each difference to a log record. It exits
   with 1 when a difference has no record.
-- `python -m unittest test_cleanup` runs the host gate and text engine tests.
+- `python -m unittest test_cleanup test_regroup` runs the host gate, text engine, regroup
+  and restore order tests.
 
 ## Redirect lock row
 EmDash redirect writes need row `id = 1` in `_emdash_redirect_write_lock`. If the row is

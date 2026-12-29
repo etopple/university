@@ -80,6 +80,17 @@ def restore(cms, a, log=print):
     log(f"{'DRY RUN: ' if dry else ''}restore {cms.origin} from {a['from']} (export of {man['origin']}, {man['exported_at']})")
     have = current_docs(cms)
     tally = {"updated": 0, "created": 0, "published": 0, "unpublished": 0, "unchanged": 0, "target_only": 0, "failed": 0}
+    # Redirects first (create and update only), so a page that the export has unpublished
+    # already redirects when it goes. With --pages: only the redirects from those pages.
+    only_src = {"/" + s for s in only} if only else None
+    have_red = restore_redirects(cms, want_redirects, dry, rec, log, only_sources=only_src, delete=False)
+    if not dry:
+        # Trust what the site has now, not what was sent: a page is unpublished only when
+        # its redirect is really there.
+        have_red = {r["source"].rstrip("/"): r for r in cms.redirects()}
+    else:
+        have_red = {k.rstrip("/"): v for k, v in have_red.items()}
+    want_red = {r["source"].rstrip("/"): r for r in want_redirects}
 
     for slug, want in sorted(want_docs.items()):
         if only and slug not in only:
@@ -131,6 +142,11 @@ def restore(cms, a, log=print):
                 rec(op="publish", slug=slug, id=item["id"])
                 tally["published"] += 1
             elif item.get("status") == "published":
+                need = want_red.get("/" + slug)
+                if need:
+                    got = (have_red or {}).get("/" + slug)
+                    if not got or not got.get("enabled", True) or got.get("destination") != need.get("destination"):
+                        raise RuntimeError(f"not unpublished: the redirect /{slug} -> {need.get('destination')} is not in place")
                 cms.call("POST", f"/content/docs/{item['id']}/unpublish", {})
                 rec(op="unpublish", slug=slug, id=item["id"])
                 tally["unpublished"] += 1
@@ -146,7 +162,7 @@ def restore(cms, a, log=print):
     if not only and not a.get("no_menu"):
         restore_menu(cms, want_docs, want_menu, dry, rec, log)
     if not only:
-        restore_redirects(cms, want_redirects, dry, rec, log)
+        restore_redirects(cms, want_redirects, dry, rec, log, upsert=False)
     log(json.dumps(tally))
     return 1 if tally["failed"] else 0
 
@@ -209,25 +225,32 @@ def restore_menu(cms, want_docs, want_menu, dry, rec, log):
         raise RuntimeError("menu rebuild does not match the export")
 
 
-def restore_redirects(cms, want, dry, rec, log):
+def restore_redirects(cms, want, dry, rec, log, only_sources=None, upsert=True, delete=True):
+    """Make the redirects equal the export. upsert: create and update; delete: remove the
+    ones the export does not have. only_sources limits both to those sources. Returns the
+    redirects as they are afterwards (as planned, in a dry run), by source."""
     have = {r["source"]: r for r in cms.redirects()}
-    wantd = {r["source"]: r for r in want}
-    for src, r in wantd.items():
+    wantd = {r["source"]: r for r in want if only_sources is None or r["source"].rstrip("/") in only_sources}
+    after = dict(have)
+    for src, r in (wantd.items() if upsert else ()):
         cur = have.get(src)
         fields = {k: r.get(k) for k in ("destination", "type", "enabled", "groupName")}
         if cur is None:
             log(f"redirect create {src} -> {r.get('destination')} ({r.get('type')})")
+            after[src] = {"source": src} | fields
             if not dry:
                 cms.call("POST", "/redirects", {k: v for k, v in ({"source": src} | fields).items() if v is not None})
                 rec(op="redirect_create", source=src)
         elif any(cur.get(k) != v for k, v in fields.items()):
-            log(f"redirect update {src}")
+            log(f"redirect update {src} -> {r.get('destination')}")
+            after[src] = cur | fields
             if not dry:
                 cms.call("PUT", f"/redirects/{cur['id']}", {k: v for k, v in fields.items() if v is not None})
                 rec(op="redirect_update", source=src, before=cur)
-    for src, cur in have.items():
+    for src, cur in (have.items() if delete and only_sources is None else ()):
         if src not in wantd:
             log(f"redirect delete {src} -> {cur.get('destination')}")
             if not dry:
                 cms.call("DELETE", f"/redirects/{cur['id']}")
                 rec(op="redirect_delete", before=cur)
+    return after
