@@ -17,8 +17,10 @@ test("preview resolves to its own worker with no routes (#29)", () => {
   assert.equal(c.workers_dev, true);
 });
 
-test("production keeps exactly the two university hosts", () => {
+test("production keeps exactly the two university hosts, as Worker custom domains (#20)", () => {
   const c = read(undefined);
   assert.equal(c.name, "university-emdash");
-  assert.deepEqual(patterns(c), ["university.etop.tech/*", "www.university.etop.tech/*"]);
+  assert.deepEqual(patterns(c), ["university.etop.tech", "www.university.etop.tech"]);
+  // A zone route ("host/*") here would be put back on every production deploy.
+  for (const r of c.routes) assert.equal(r.custom_domain, true, `${r.pattern} must be a custom domain`);
 });

@@ -104,7 +104,8 @@ bash scripts/infra/deploy.sh preview --load-content      # EMPTY or throwaway pr
 1. `GET <url>/` returns 200 with no login.
 2. `GET <url>/_emdash/admin` with no login returns **302 to `etoptech.cloudflareaccess.com`**. A 200 here means Access is off: stop.
    `GET <url>/_emdash/api/content/docs` with no login is also a 302 to Access: Access covers the API too. A 401 from EmDash does not count.
-   `deploy.sh` runs these checks and prints `VERIFY OK` or `VERIFY FAILED`.
+   `deploy.sh` runs these checks and prints `VERIFY OK` or `VERIFY FAILED`. On production it checks workers.dev and both real
+   hostnames, four guide pages and the media path on each (issues #32, #33). It runs `npm test` and `step-hints.mjs --check` before the build.
 3. Every sidebar page link resolves (`deploy.sh` checks it); after `--migrate`, `npx emdash migrate --check …` exits 0.
 4. `npx wrangler tail [--env preview]` shows the cron line `"* * * * *" … Ok` once a minute.
 5. Preview only, before cutover, all from `tests/e2e/` and `scripts/emdash/`:
@@ -202,7 +203,7 @@ export is open (see Known traps).
 - **2026-10-02** EmDash's `dev-bypass` sign-in exists only under `astro dev`. It returns 403 on any deployed Worker.
   That is why the E2E uses a service token + API token against the preview.
 - **2026-10-02** Editing `src/content/docs/*.md` after cutover changes nothing on the site. Re-running
-  `apply.mjs --overwrite` after cutover would **overwrite editors' work**. `apply.mjs` refuses to touch pages edited in
+  `apply.mjs --overwrite` after cutover would **overwrite editors' work**. `apply.mjs` refuses production hosts unless `--production` (or `--dry-run`) is passed, and refuses `--overwrite` there at all times (issue #31). It also refuses to touch pages edited in
   the CMS unless you pass `--overwrite`.
 - **2026-10-02** 34 internal links already 404 on the live site (old GitBook `.md` links). They are listed in
   `scripts/emdash/out/parity-report.md` and do not block cutover.

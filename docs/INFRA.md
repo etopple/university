@@ -117,7 +117,24 @@ Node: EmDash 1.1's registry-verification package wants Node `^22.22.2 || ^24.15 
 - Pages custom domains removed; the CNAMEs to `etop-university.pages.dev` could not be deleted (etop-mcp refuses irreversible DNS writes; wrangler login has `zone:read` only), so **zone Worker routes** `university.etop.tech/*` and `www.university.etop.tech/*` → `university-emdash` serve the site. Downtime ~2 min (522 between domain removal and the route).
 - `www` lost its Pages-issued certificate; `www.university.etop.tech` was re-added to the Pages project to restore TLS. The Worker route still serves it.
 - Image-path Access **Bypass** apps exist for `/_emdash/api/media/file/*` on all four hosts (plus a bare-path app on the apex).
-- **Rollback:** delete the two zone routes (Workers & Pages > university-emdash > Settings > Domains & Routes) and re-add `university.etop.tech` to the Pages project; the old deployment still serves at `etop-university.pages.dev`.
+- **#20 plan (BJ's go 2026-10-05, ask e08088; window 2026-10-05 evening PT):** hosts move from zone routes on the Pages CNAMEs to Worker custom domains. Done through the Cloudflare API, not a redeploy, so the Worker code does not change. Zone `etop.tech` = `7249450dba03104707c4d7e70da64595`.
+  1. Before: `python scripts/infra/smoke.py` PASS on both hosts; note the 404 count per host (GraphQL `httpRequestsAdaptiveGroups`, host + status).
+  2. Apex: `DELETE /zones/<zone>/dns_records/8f79afe759cbb844e0fe329237315a35` (CNAME `university` to `etop-university.pages.dev`), then at once `PUT /accounts/<acct>/workers/domains` `{hostname: "university.etop.tech", service: "university-emdash", zone_id: <zone>}`. Outage is the gap between the two calls. The apex keeps the zone's universal certificate.
+  3. Check the apex: 200 from the Worker, `smoke.py university.etop.tech` PASS.
+  4. www: same, record `c4cc2f39313d08a7219810ddf95d4b8e`. If the attach is refused because Pages still holds the hostname, remove `www.university.etop.tech` from Pages project `etop-university` and retry. www needs its own certificate (two labels deep), so expect TLS errors on www for a few minutes while it issues.
+  5. After: `smoke.py` PASS on both hosts, 404 count per host in line with the baseline, then delete the two zone routes (`8190e39a…` apex, `70e8931a…` www) and remove www from Pages if still there. `wrangler.jsonc` already lists both hosts as `custom_domain`, so the next deploy keeps them.
+  - **Rollback (any step):** `DELETE /accounts/<acct>/workers/domains/<id>` for the host (this also removes its DNS record), then recreate the CNAME `etop-university.pages.dev`, proxied. While the zone routes still exist the Worker keeps serving the host; after they are deleted, re-add them (`university.etop.tech/*`, `www.university.etop.tech/*` to `university-emdash`) or follow the pre-#20 rollback below to go back to Pages.
+- **#20 done 2026-10-05 18:30-18:43 PT** (etop-changes#21): apex CNAME deleted and custom domain attached in 0.7 s, www in 0.6 s; no TLS gap (www kept the Pages certificate until the Worker's own Google certificates went active about 10 minutes later). Then www removed from Pages and both zone routes deleted. Now: Worker custom domains `university.etop.tech` (`5781a07b…`) and `www.university.etop.tech` (`98f6f170…`), no zone routes, no Pages custom domains, no CNAMEs. `smoke.py` PASS on both hosts before, between and after (118 pages, 222 images; only #21/#22 known broken); no visitor 4xx/5xx after the change. Pages project `etop-university` keeps its last deployment at `etop-university.pages.dev` as the rollback target until #17 (about 2026-10-18).
+- **2026-12-28: the zone routes came back.** A production deploy from `starlight` ran while `wrangler.jsonc` still listed
+  the two hosts as zone routes (`host/*`), so wrangler put both zone routes back next to the custom domains. Nothing broke:
+  both point at `university-emdash`, and a custom domain takes the request before a route. `wrangler.jsonc` now lists the
+  hosts as `custom_domain`, and `deploy.sh` refuses a production build that carries a zone route.
+  - **Next deploy:** wrangler sends the custom domains (no change; they already exist for this Worker). With no zone routes in
+    the config, wrangler does **not** call the routes API, so it neither adds nor deletes zone routes. The two routes added on
+    2026-12-28 stay until someone removes them.
+  - **Cleanup (route change, BJ's call):** Workers & Pages > `university-emdash` > Settings > Domains & Routes: delete the routes
+    `university.etop.tech/*` and `www.university.etop.tech/*`; keep both custom domains. Then `python scripts/infra/smoke.py` must PASS.
+- **Rollback (before #20):** delete the two zone routes (Workers & Pages > university-emdash > Settings > Domains & Routes) and re-add `university.etop.tech` to the Pages project; the old deployment still serves at `etop-university.pages.dev`.
 
 ## Cutover runbook (infra side; the lead runs the cutover)
 
@@ -181,7 +198,11 @@ domains, which recreates the CNAMEs. The prod D1 and Worker can stay; nothing on
 - `GET <url>/` returns 200 (public site, no login).
 - `GET <url>/_emdash/admin` without a login returns 302 to `etoptech.cloudflareaccess.com`. A 200 here means Access is off: stop.
 - `GET <url>/_emdash/api/content/docs` without a login: 302 to Access. A 401 from EmDash does not count: it means Access is not in front. This proves the Access path covers the API, not just the admin UI.
-- `deploy.sh` runs all three and prints `VERIFY OK` / `VERIFY FAILED`. It fails until the Access apps exist, by design.
+- `deploy.sh` runs these on every VERIFY host (preview: the preview URL; production: workers.dev, `university.etop.tech`
+  and `www.university.etop.tech`, issue #32), plus four guide pages (steps with screenshots, a table, collapsible sections,
+  a note box; issue #33) and the media path (a missing file must be EmDash's 404, not a 302 to Access). It prints
+  `VERIFY OK` / `VERIFY FAILED`. Before it builds, it runs `npm test` and `step-hints.mjs --check` and stops on a failure.
+- For a full read-only check of a live host (every sidebar page and image): `python scripts/infra/smoke.py [host ...]`.
 - `npx emdash migrate --check --wrangler-config wrangler.jsonc [--wrangler-env preview]` exits 0.
 - `npx wrangler tail [--env preview]` shows the cron line `"* * * * *" … Ok` each minute.
 
@@ -218,6 +239,9 @@ and maintenance with nobody watching. The Worker itself sends no alert. Failures
 - **Backup:** a failure is a newest file under `backups/` that is more than 26 hours old, or more than 10% smaller
   than the file before it. The `backups/` prefix and the daily backup come from EmDash's scheduled handler
   (`createScheduledHandler()`, emdash 1.1), not from this repo. If an EmDash upgrade changes them, update the review.
+  EmDash writes the backup only while the backup setting in the admin is on (EmDash 1.1 ships it off). It is on in
+  production: on 2026-12-28 `backups/` in `university-emdash-media` held 7 files, the newest from 2026-12-28T16:33:51Z
+  (1,799,968 bytes). The backups stay in the same R2 bucket: no copy exists outside Cloudflare (issue #34).
 - **Who is told:** the review reports its findings to the Chief of Staff, who brings them to BJ, and files a GitHub issue.
 
 Limits. Know these before you trust it:
