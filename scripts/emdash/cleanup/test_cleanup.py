@@ -135,5 +135,15 @@ class LinkTarget(unittest.TestCase):
             h(self.page("Something else"), item, "t")
 
 
+class LeadingDivider(unittest.TestCase):
+    def test_only_first_block(self):
+        from plan import h_delete_leading_break
+        brk = {"_type": "break", "_key": "b", "style": "lineBreak"}
+        body, _ = h_delete_leading_break([brk, blk("a", ("Overview", []))], {}, "t")
+        self.assertEqual([b["_key"] for b in body], ["a"])
+        with self.assertRaises(Skip):
+            h_delete_leading_break([blk("a", ("Overview", [])), brk], {}, "t")
+
+
 if __name__ == "__main__":
     unittest.main()

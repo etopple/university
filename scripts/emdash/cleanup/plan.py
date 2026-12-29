@@ -185,6 +185,13 @@ def h_safe_link(body, item, seed):
     return body, {"link_text": text, "new_href": href, "old_href": "(Outlook Safe Links address, not copied)"}
 
 
+def h_delete_leading_break(body, item, seed):
+    """Delete the divider (break block) when it is the first block of the page."""
+    if not body or body[0].get("_type") != "break":
+        raise Skip("the first block is not a divider")
+    return copy.deepcopy(body[1:]), {"blocks_removed": 1, "removed": {"_type": "break", "_key": body[0].get("_key")}}
+
+
 def h_text_and_link_target(bad_part, new_href):
     """Change the text, then fix the one link whose target holds bad_part.
 
@@ -261,7 +268,8 @@ def h_move_outlook_screenshot(body, seed):
 SPECIAL = {
     "/team/meet-the-team/": [("Broken image", "[image]", h_delete_image("media.licdn.com"))],
     "/education/self-help-guides/office-365-guides/outlook/how-to-sort-folders-in-the-new-outlook/": [
-        ("Broken image", "[image]", h_delete_image("/assets/outlook-view-tab.png"))],
+        ("Broken image", "[image]", h_delete_image("/assets/outlook-view-tab.png")),
+        ("Leading divider", None, h_delete_leading_break)],
     "/education/self-help-guides/office-365-guides/microsoft-authenticator/": [
         ("Blank images", "Link to Google Play Store", h_unwrap_details("Link to Google Play Store", "RWHRpj")),
         ("Blank images", "Link to IOS App Store", h_unwrap_details("Link to IOS App Store", "RWHRpz")),
