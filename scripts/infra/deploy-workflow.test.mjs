@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const wf = readFileSync(new URL("../../.github/workflows/deploy-preview.yml", import.meta.url), "utf8");
+// Without \r: a Windows checkout has CRLF line ends.
+const wf = readFileSync(new URL("../../.github/workflows/deploy-preview.yml", import.meta.url), "utf8").replace(/\r/g, "");
 // Ignore comment lines: only what runs counts.
 const code = wf.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
 

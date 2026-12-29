@@ -121,7 +121,11 @@ test("real corpus: every page converts, no warnings, sidebar fully mapped, seed 
   const b = buildSeed();
   assert.equal(JSON.stringify(a.seed), JSON.stringify(b.seed));
   assert.equal(a.report.warnings.length, 0, a.report.warnings.join("\n"));
-  assert.equal(a.report.sidebarLinksWithoutPage.length, 0);
+  assert.deepEqual(a.report.sidebarLinksWithoutPage, []);
+  // A CMS-only page stays in the menu as a plain link to its URL, not as a page reference.
+  const flat = (items) => items.flatMap((i) => [i, ...flat(i.children ?? [])]);
+  const team = flat(a.seed.menus[0].items).find((i) => i.url === "/team/meet-the-team");
+  assert.equal(team?.type, "custom");
   assert.equal(a.report.notInSidebar.length, 0);
   assert.ok(a.seed.content.docs.length >= 118);
   for (const e of a.seed.content.docs) assert.ok(e.data.title, `${e.slug} has no title`);

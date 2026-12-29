@@ -27,6 +27,9 @@ const REPORT_OUT = join(HERE, "out", "migration-report.json");
 export const COLLECTION = "docs";
 export const MENU = "docs-sidebar";
 const KNOWN_FM = new Set(["title", "description", "template", "sidebar"]);
+// Sidebar pages that live only in the CMS: their markdown was removed on purpose, so the menu
+// keeps a plain link to them. Any other sidebar link without a page is still a migration error.
+export const CMS_ONLY_PAGES = new Set(["/team/meet-the-team"]);
 
 // Fingerprint over the migration-managed fields in a fixed order, skipping
 // empty ones. apply.mjs recomputes it from the live entry: if the result no
@@ -130,7 +133,7 @@ export function buildSeed() {
       const internal = !/^[a-z]+:\/\//i.test(link);
       const slug = link.replace(/^\/|\/$/g, "") || "index";
       if (internal && bySlug.has(slug)) return { type: "page", collection: COLLECTION, ref: `docs:${slug}`, label: it.label };
-      if (internal) menuMisses.push(link);
+      if (internal && !CMS_ONLY_PAGES.has(link)) menuMisses.push(link);
       return { type: "custom", label: it.label, url: link, ...(internal ? {} : { target: "_blank" }) };
     });
   const menuItems = toItems(sidebar);
