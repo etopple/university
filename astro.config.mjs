@@ -63,10 +63,8 @@ export default defineConfig({
         replacesTitle: false,
       },
       favicon: "/favicon.png",
-      social: [
-        { icon: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/etop-technology" },
-        { icon: "github", label: "GitHub", href: "https://github.com/etopple" },
-      ],
+      // LinkedIn only: the GitHub link meant nothing to clients (issue #48).
+      social: [{ icon: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/etop-technology" }],
       // Pages are server-rendered from EmDash by src/pages/[...slug].astro,
       // which also passes the sidebar (EmDash menu "docs-sidebar").
       sidebar: [],

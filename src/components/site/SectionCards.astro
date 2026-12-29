@@ -3,14 +3,16 @@
 // content: data-parity-ignore keeps it out of the URL/content parity gate.
 interface Props {
   heading?: string;
+  /** The page has no text of its own: no gap above the cards (issue #53). */
+  flush?: boolean;
   items: { label: string; href: string; count?: number }[];
 }
-const { heading = "In this section", items } = Astro.props;
+const { heading = "In this section", flush = false, items } = Astro.props;
 ---
 
 {
   items.length > 0 && (
-    <nav class="section-cards not-content" aria-label={heading} data-parity-ignore>
+    <nav class:list={["section-cards not-content", { flush }]} aria-label={heading} data-parity-ignore>
       <h2>{heading}</h2>
       <ul>
         {items.map((it) => (

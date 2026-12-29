@@ -135,9 +135,16 @@
 .sl-markdown-content :is(h2, h3) {
   margin-top: 2.25rem;
 }
+/* Step headings well below the page title (issue #52): H1 is 42px. */
 .sl-markdown-content h2 {
+  font-size: 1.5rem;
+  line-height: 1.3;
   padding-bottom: 0.35rem;
   border-bottom: 1px solid var(--sl-color-hairline-light);
+}
+.sl-markdown-content h3 {
+  font-size: 1.2rem;
+  line-height: 1.35;
 }
 .sl-markdown-content hr {
   border: 0;
@@ -250,13 +257,6 @@
 .section-cards {
   margin-top: 2.5rem;
 }
-.section-cards h2,
-.help-now h2 {
-  font-size: var(--sl-text-h4);
-  margin: 0 0 0.75rem;
-  padding: 0;
-  border: 0;
-}
 .section-cards li {
   margin: 0 !important;
 }
@@ -291,24 +291,40 @@
 .section-cards .count {
   font-size: var(--sl-text-xs);
   font-weight: 400;
-  color: var(--sl-color-gray-3);
+  /* gray-2: gray-3 on a dark card is below 4.5:1. */
+  color: var(--sl-color-gray-2);
 }
 
-/* Home: help panel. */
+/* Section page with no text of its own: cards right under the title (issue #53). */
+.section-cards.flush {
+  margin-top: 0;
+}
+
+/* Home and 404: help panel (issues #44, #47). */
 .help-panel {
   display: grid;
-  gap: 1rem;
-  margin-bottom: 2rem;
+  gap: 1.75rem;
+  margin-bottom: 2.5rem;
 }
+/* eTop green as a full thin border and the phone icon, not a side stripe (issue #54). */
 .help-now {
   padding: 1.1rem 1.25rem;
   border-radius: 10px;
-  border: 1px solid var(--sl-color-hairline-light);
-  border-left: 4px solid var(--etop-green);
+  border: 1px solid var(--etop-green);
   background: var(--etop-card);
 }
 .help-now h2 {
+  font-size: var(--sl-text-h4);
+  padding: 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0;
+}
+.help-icon {
+  flex: none;
+  color: var(--etop-green);
 }
 .help-now p {
   margin: 0.25rem 0 0.75rem;
@@ -336,8 +352,89 @@
 :root[data-theme="light"] .help-btn.primary {
   color: #ffffff;
 }
+.help-btn:focus-visible,
+.top-guides a:focus-visible,
+.section-cards a:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+}
+
+/* Search field: opens the site search with what the visitor types. */
+.help-search label {
+  display: block;
+  font-weight: 600;
+  color: var(--sl-color-white);
+  margin-bottom: 0.4rem;
+}
+.help-search-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding-inline: 0.9rem;
+  border: 1px solid var(--sl-color-gray-4);
+  border-radius: 8px;
+  background: var(--etop-card);
+  color: var(--sl-color-gray-3);
+}
+.help-search-row:focus-within {
+  border-color: var(--sl-color-accent);
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 1px;
+}
+.help-search input {
+  flex: 1;
+  min-width: 0;
+  height: 3rem;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--sl-color-white);
+  font: inherit;
+  font-size: var(--sl-text-base);
+}
+.help-search input::placeholder {
+  color: var(--sl-color-gray-2);
+}
+
+/* "Fix it yourself": the most used guides, as a plain list. */
+.top-guides h2,
+.section-cards h2 {
+  font-size: var(--sl-text-h4);
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+}
+.top-guides ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 0 1.5rem;
+}
+.top-guides li {
+  margin: 0 !important;
+  border-bottom: 1px solid var(--sl-color-hairline-light);
+}
+.top-guides a {
+  display: block;
+  padding: 0.6rem 0.25rem;
+  color: var(--sl-color-text-accent);
+  font-weight: 500;
+  text-decoration: none;
+  line-height: 1.4;
+}
+.top-guides a:hover {
+  text-decoration: underline;
+}
 .help-panel .section-cards {
-  margin-top: 0.5rem;
+  margin-top: 0;
+}
+
+/* 404: one calm line under the title. */
+.not-found-lead {
+  font-size: var(--sl-text-lg);
+  margin-bottom: 1.5rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

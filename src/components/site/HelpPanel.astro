@@ -1,34 +1,82 @@
 ---
-// Home page: how to reach the eTop helpdesk, plus the main sections.
+// Home and 404 pages: how to reach the eTop helpdesk, a search field, the guides clients
+// need most, then (home only) the main sections. Issues #44, #47, #54.
 // Theme UI (data-parity-ignore), so it never changes page content checks.
 interface Props {
-  sections: { label: string; href: string; count?: number }[];
+  guides: { label: string; href: string }[];
+  sections?: { label: string; href: string; count?: number }[];
 }
-const { sections } = Astro.props;
+const { guides, sections = [] } = Astro.props;
 ---
 
 <div class="help-panel not-content" data-parity-ignore>
   <section class="help-now" aria-labelledby="help-now-h">
-    <h2 id="help-now-h">Need help right now?</h2>
+    <h2 id="help-now-h">
+      <svg class="help-icon" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+      Need help right now?
+    </h2>
     <p>Our helpdesk answers by phone and email.</p>
     <div class="help-actions">
       <a class="help-btn primary" href="tel:+19513980021">Call 951-398-0021</a>
       <a class="help-btn" href="mailto:helpdesk@etoptechnology.com">helpdesk@etoptechnology.com</a>
     </div>
   </section>
-  <nav class="section-cards" aria-label="Browse University">
-    <h2>Browse University</h2>
-    <ul>
-      {
-        sections.map((s) => (
-          <li>
-            <a href={s.href}>
-              <span class="label">{s.label}</span>
-              {s.count ? <span class="count">{s.count} {s.count === 1 ? "page" : "pages"}</span> : null}
-            </a>
-          </li>
-        ))
-      }
-    </ul>
-  </nav>
+
+  <form class="help-search" role="search" data-help-search>
+    <label for="help-search-q">Search the guides</label>
+    <div class="help-search-row">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="help-search-q" type="search" name="q" autocomplete="off" placeholder="Printer, password, Outlook…" />
+    </div>
+  </form>
+
+  {
+    guides.length > 0 && (
+      <nav class="top-guides" aria-labelledby="top-guides-h">
+        <h2 id="top-guides-h">Fix it yourself</h2>
+        <ul>
+          {guides.map((g) => (
+            <li>
+              <a href={g.href}>{g.label}</a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    )
+  }
+
+  {
+    sections.length > 0 && (
+      <nav class="section-cards" aria-labelledby="browse-h">
+        <h2 id="browse-h">Browse by topic</h2>
+        <ul>
+          {sections.map((s) => (
+            <li>
+              <a href={s.href}>
+                <span class="label">{s.label}</span>
+                {s.count ? <span class="count">{s.count} {s.count === 1 ? "page" : "pages"}</span> : null}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    )
+  }
 </div>
+
+<script>
+  // Typing in the page's search field opens the site search with the same text.
+  for (const form of document.querySelectorAll<HTMLFormElement>("form[data-help-search]")) {
+    const input = form.querySelector<HTMLInputElement>("input[name=q]")!;
+    const send = () => {
+      const q = input.value;
+      input.value = "";
+      document.dispatchEvent(new CustomEvent("university:search", { detail: { q } }));
+    };
+    input.addEventListener("input", () => input.value && send());
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      send();
+    });
+  }
+</script>

@@ -6,7 +6,7 @@ import { getEmDashEntry, getMenu } from "emdash";
 import PtNodes from "../components/pt/PtNodes.astro";
 import { renderPlan, type StepHints } from "../lib/pt";
 import STEP_HINTS from "../_generated/step-hints.json";
-import { menuToSidebar, sectionChildren, topSections } from "../lib/sidebar";
+import { clientOrder, menuToSidebar, sectionChildren, topGuides, topSections } from "../lib/sidebar";
 import SectionCards from "../components/site/SectionCards.astro";
 import HelpPanel from "../components/site/HelpPanel.astro";
 import { isTestPage } from "../lib/all-docs";
@@ -32,26 +32,55 @@ if (error) {
 // migrated content ("vision.md") resolve against that URL.
 if (entry && !Astro.url.pathname.endsWith("/")) return Astro.redirect(`/${slug === "index" ? "" : slug + "/"}${Astro.url.search}`, 308);
 
-const sidebar = menuToSidebar(menu?.items ?? []);
+// Groups closed, sections in client order (issue #42).
+const sidebar = clientOrder(menuToSidebar(menu?.items ?? []));
+const isHome = !!entry && slug === "index";
 const data = entry?.data as Doc | undefined;
 // Migrated pages: where each screenshot sat inside its step (survives editor saves).
 const plan = renderPlan(data?.body, { stepHints: data?.legacy_source ? (STEP_HINTS as Record<string, StepHints>)[data.legacy_source] : undefined });
 if (!entry) Astro.response.status = is404Page ? 200 : 404;
 
+// The "On this page" rail only helps when a page has two or more headings (issue #51).
+// Count H2 and H3 only: those are the levels Starlight lists in the rail.
+const railHeadings = plan.headings.filter((h) => h.depth === 2 || h.depth === 3).length;
+// No "Edit page" link: it led visitors to the staff sign-in (issue #48). Staff open /_emdash/admin.
 const frontmatter = entry
   ? {
       title: data!.title,
       description: data!.description || undefined,
       template: (data!.template === "splash" ? "splash" : "doc") as "doc" | "splash",
-      editUrl: `${Astro.url.origin}/_emdash/admin/content/docs/${encodeURIComponent(String(data!.id ?? entry.id))}`,
+      editUrl: false as const,
+      tableOfContents: isHome || railHeadings < 2 ? (false as const) : undefined,
+      ...(isHome ? { prev: false as const, next: false as const } : {}),
       lastUpdated: data!.updatedAt ? new Date(data!.updatedAt) : undefined,
       head: isTestPage(slug) ? [{ tag: "meta" as const, attrs: { name: "robots", content: "noindex" } }] : [],
     }
-  : { title: "404", template: "doc" as const, editUrl: false as const, pagefind: false };
+  : {
+      title: "Page not found",
+      template: "doc" as const,
+      editUrl: false as const,
+      tableOfContents: false as const,
+      prev: false as const,
+      next: false as const,
+      pagefind: false,
+      head: [{ tag: "meta" as const, attrs: { name: "robots", content: "noindex" } }],
+    };
+const guides = topGuides(sidebar);
+// Section pages with no text of their own: the cards start right under the title (issue #53).
+const bodyEmpty = plan.nodes.length === 0;
 ---
 
 <StarlightPage frontmatter={frontmatter} sidebar={sidebar} headings={plan.headings}>
-  {entry && slug === "index" && <HelpPanel sections={topSections(sidebar)} />}
-  {entry ? <PtNodes nodes={plan.nodes} /> : <p>Page not found. Check the URL or try using the search bar.</p>}
-  {entry && slug !== "index" && <SectionCards items={sectionChildren(sidebar, "/" + slug)} />}
+  {isHome && <HelpPanel guides={guides} sections={topSections(sidebar)} />}
+  {
+    entry ? (
+      <PtNodes nodes={plan.nodes} />
+    ) : (
+      <>
+        <p class="not-found-lead">We couldn't find that page. It may have moved.</p>
+        <HelpPanel guides={guides} />
+      </>
+    )
+  }
+  {entry && !isHome && <SectionCards items={sectionChildren(sidebar, "/" + slug)} flush={bodyEmpty} />}
 </StarlightPage>
