@@ -4,7 +4,7 @@
 import type { APIRoute } from "astro";
 import { getMenu, search } from "emdash";
 import { searchQuery } from "../../lib/search-query";
-import { clientOrder, menuToSidebar, sectionTrails } from "../../lib/sidebar";
+import { menuToSidebar, sectionTrails } from "../../lib/sidebar";
 
 export const prerender = false;
 
@@ -24,7 +24,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
       // The section names under each result (issue #41). Search still works without the menu.
       getMenu("docs-sidebar").catch(() => null),
     ]);
-    const trails = sectionTrails(clientOrder(menuToSidebar(menu?.items ?? [])));
+    const trails = sectionTrails(menuToSidebar(menu?.items ?? []));
     return json({
       results: r.items.map((it) => ({
         title: it.title ?? it.slug,

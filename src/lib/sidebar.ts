@@ -43,66 +43,38 @@ function countLinks(e: Entry): number {
 const card = (e: Entry) => ({ label: e.label, href: firstLink(e) ?? "/", count: isGroup(e) ? countLinks(e) : undefined });
 
 /**
- * Top-level sections in the order clients need them, by each section's landing page (its
- * first link). Labels come from the CMS menu, so a renamed section keeps its place.
- * A section that is not listed keeps its menu order, after the listed ones.
+ * The menu order in the CMS is the order the visitor sees (regroup, 2026-12). Groups are
+ * not re-sorted or lifted here any more.
+ *
+ * A group has a landing page only when its first link is labelled "Overview". Otherwise
+ * its first link is just its first guide: it shows no "In this section" cards and its
+ * search trail is the group name.
  */
-export const CLIENT_ORDER = [
-  "/education/self-help-guides",
-  "/education/welcome-to-working-with-etop",
-  "/education/global-client-updates",
-  "/security-insights",
-  "/policies/policies",
-  "/media-education",
-  "/about-us/vision-mission-and-focus",
-  "/team/meet-the-team",
-  "/education/etop-process",
-];
+const isLanding = (e: SidebarGroup) => {
+  const [first] = e.items;
+  return !!first && !isGroup(first) && /^overview$/i.test(first.label.trim());
+};
 
-/** Label of the last group that keeps the pages placed directly in the container. */
-export const MORE_GUIDES = "More guides";
-
-/** Groups made by clientOrder that have no landing page: their first link is a guide. */
-const noLanding = new WeakSet<SidebarGroup>();
+/** URL part of a top-level group's topic page: "Get help from eTop" -> "get-help-from-etop". */
+export function topicSlug(label: string): string {
+  return label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+export const topicUrl = (label: string) => `/topics/${topicSlug(label)}/`;
 
 /**
- * Put the sections in client order (issue #42): self-help guides first.
- * A top-level group that holds two or more listed sections (today "Education") is a
- * container. ALL of its sections move up one level, also a section that is not in
- * CLIENT_ORDER: it goes after the listed sections, in menu order. Pages placed directly in
- * the container go into one last group, "More guides". The container itself goes.
- * So one added page or section never changes the rest of the menu.
- * Top-level page links (the home page) stay first. Page URLs do not change; only the menu
- * order does.
+ * The topic page for `slug`: the top-level group with that topic slug and its entries as
+ * cards. Undefined when no group matches (the page is then a 404).
  */
-export function clientOrder(sidebar: Entry[], order: string[] = CLIENT_ORDER): Entry[] {
-  const rank = (e: Entry) => {
-    const l = firstLink(e);
-    const i = l === undefined ? -1 : order.indexOf(norm(l));
-    return i < 0 ? order.length : i;
-  };
-  const listed = (e: Entry) => isGroup(e) && rank(e) < order.length;
-  const isContainer = (e: Entry): e is SidebarGroup => isGroup(e) && e.items.filter(listed).length >= 2;
-  const lifted: Entry[] = [];
-  const loose: SidebarLink[] = [];
-  for (const e of sidebar) {
-    if (!isContainer(e)) lifted.push(e);
-    else for (const c of e.items) isGroup(c) ? lifted.push(c) : loose.push(c);
-  }
-  const links = lifted.filter((e) => !isGroup(e));
-  const groups = lifted.filter(isGroup).map((e, i) => ({ e, i, r: rank(e) }));
-  groups.sort((a, b) => a.r - b.r || a.i - b.i);
-  const out: Entry[] = [...links, ...groups.map((g) => g.e)];
-  if (loose.length) {
-    const more: SidebarGroup = { label: MORE_GUIDES, items: loose, collapsed: true };
-    noLanding.add(more);
-    out.push(more);
-  }
-  return out;
+export function topicPage(sidebar: Entry[], slug: string) {
+  const g = sidebar.filter(isGroup).find((e) => topicSlug(e.label) === slug);
+  return g && { label: g.label, items: g.items.map((e) => (isGroup(e) ? { ...card(e), href: topicUrl(e.label) } : card(e))) };
 }
 
 /**
- * When `path` is a section's landing page (the first link in its sidebar group),
+ * When `path` is a section's landing page (a first link labelled "Overview"),
  * the other entries of that group: shown as "In this section" cards.
  */
 export function sectionChildren(sidebar: Entry[], path: string) {
@@ -111,7 +83,7 @@ export function sectionChildren(sidebar: Entry[], path: string) {
     for (const e of entries) {
       if (!isGroup(e)) continue;
       const [first, ...rest] = e.items;
-      if (first && !isGroup(first) && !noLanding.has(e) && norm(first.link) === want && rest.length) return rest.map(card);
+      if (isLanding(e) && norm((first as SidebarLink).link) === want && rest.length) return rest.map(card);
       const deeper = walk(e.items);
       if (deeper) return deeper;
     }
@@ -119,9 +91,9 @@ export function sectionChildren(sidebar: Entry[], path: string) {
   return walk(sidebar) ?? [];
 }
 
-/** Top-level sections for the home page. */
+/** Top-level sections for the home page: each card opens the group's topic page. */
 export function topSections(sidebar: Entry[]) {
-  return sidebar.filter(isGroup).map(card);
+  return sidebar.filter(isGroup).map((e) => ({ ...card(e), href: topicUrl(e.label) }));
 }
 
 /**
@@ -156,7 +128,7 @@ export function topGuides(sidebar: Entry[], paths: string[] = TOP_GUIDES) {
 
 /**
  * Section names above each page, as the menu shows them: "Self Help Guides > Outlook".
- * A group's landing page ("Overview") belongs to its parent, not to itself.
+ * A group's landing page (a first link labelled "Overview") belongs to its parent, not to itself.
  * Long trails keep the first and the last name. Used by the search results (issue #41).
  */
 export function sectionTrails(sidebar: Entry[]): Map<string, string[]> {
@@ -167,8 +139,8 @@ export function sectionTrails(sidebar: Entry[]): Map<string, string[]> {
         if (!out.has(norm(e.link))) out.set(norm(e.link), trail);
         continue;
       }
-      const [first] = e.items;
-      if (first && !isGroup(first) && !noLanding.has(e) && !out.has(norm(first.link))) out.set(norm(first.link), trail);
+      const first = e.items[0] as SidebarLink;
+      if (isLanding(e) && !out.has(norm(first.link))) out.set(norm(first.link), trail);
       walk(e.items, [...trail, e.label]);
     }
   };

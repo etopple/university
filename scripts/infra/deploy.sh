@@ -144,12 +144,15 @@ echo "$counts" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=
 probe() { curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$1"; }
 # Guide pages that use the block types the renderer has broken before (issue #33): numbered
 # steps with screenshots, a table, collapsible sections, a note box. If an editor takes one
-# of these pages down, put another page with the same kind of block here.
+# of these pages down, put another page with the same kind of block here. A page merged into
+# another one returns a 301, which fails this check: list only pages that stay.
+# Sophos Connect VPN: numbered steps with screenshots and a note box. New employee: a table.
+# Values: collapsible sections. /topics/policies/: a topic page made from the menu (regroup).
 VERIFY_PAGES=(
-  /education/self-help-guides/backups/onedrive-for-business-versions/
+  /education/self-help-guides/etop-tools/secure-remote-connection/sophos-connect-vpn/
   /education/self-help-guides/new-employee-it-setup-what-to-expect/
   /about-us/values/
-  /policies/policies/
+  /topics/policies/
 )
 fail=0
 for base in "${VERIFY_URLS[@]}"; do
