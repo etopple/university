@@ -104,6 +104,9 @@ def apply_draft(cms, a, log=print):
                 skipped.append((path, r["kind"], r.get("reason")))
             elif r["status"] == "unchanged":
                 tally["unchanged"] += 1
+            elif r["status"] in ("failed", "blocked"):
+                tally[r["status"] if r["status"] == "failed" else "skipped"] += 1
+                skipped.append((path, r["kind"], f"{r['status'].upper()}: {r.get('reason')}"))
         if new_data == item["data"]:
             tally["pages_unchanged"] += 1
             continue
@@ -132,16 +135,16 @@ def apply_draft(cms, a, log=print):
             write(op="menu", action=act["op"], **{k: v for k, v in act.items() if k != "op"})
             tally["unchanged"] += 1
             continue
-        if act["status"] == "skipped":
+        if act["status"] in ("skipped", "failed", "blocked"):
             write(op="menu", action=act["op"], **{k: v for k, v in act.items() if k != "op"})
-            skipped.append((act["entry"], "menu", act["reason"]))
-            tally["skipped"] += 1
+            skipped.append((act["entry"], "menu", act["reason"] if act["status"] == "skipped" else f"{act['status'].upper()}: {act['reason']}"))
+            tally["failed" if act["status"] == "failed" else "skipped"] += 1
             continue
         try:
             if not dry:
                 if act["op"] == "label":
                     cms.call("PUT", f"/menus/{MENU}/items/{act['id']}", {"label": act["new"]})
-                elif act["op"] == "move":
+                elif act["op"] in ("move", "order"):
                     cms.call("PUT", f"/menus/{MENU}/items/{act['id']}", {"parentId": act["parentId"], "sortOrder": act["sortOrder"]})
                 elif act["op"] == "delete":
                     cms.call("DELETE", f"/menus/{MENU}/items/{act['id']}")

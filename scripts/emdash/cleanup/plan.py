@@ -34,7 +34,18 @@ def load_draft(d):
     draft["retire"] = retire
     mv = os.path.join(d, "menu-moves.json")
     draft["menu_moves"] = json.load(open(mv, encoding="utf-8"))["moves"] if os.path.exists(mv) else []
+    mo = os.path.join(d, "menu-order.json")
+    draft["menu_order"] = json.load(open(mo, encoding="utf-8"))["order"] if os.path.exists(mo) else []
     return draft
+
+
+class Stop(Exception):
+    """The anchor for a planned addition is missing or found more than once.
+    Nothing is written to that page (or, for a menu item, to the menu)."""
+
+
+class Already(Skip):
+    """The new content is already there: nothing to do."""
 
 
 def path_of(slug):
@@ -185,6 +196,63 @@ def h_safe_link(body, item, seed):
     return body, {"link_text": text, "new_href": href, "old_href": "(Outlook Safe Links address, not copied)"}
 
 
+def _same_href(a, b):
+    return (a or "").rstrip("/") == (b or "").rstrip("/")
+
+
+def _span(key, text, marks=()):
+    return {"_type": "span", "_key": key, "text": text, "marks": list(marks)}
+
+
+def h_insert_callout(body, item, seed):
+    """Add a callout box (asideStart/asideEnd, as the site already uses) before the first
+    paragraph. item: old = start of the expected first paragraph, new = the callout text,
+    link_text (once in new), href, variant."""
+    new, lt = item["new"], item["link_text"]
+    if new.count(lt) != 1:
+        raise Stop("the link text must be in the callout text exactly once")
+    if any(is_text_block(b) and nows(new) in nows(block_text(b)) for b in body):
+        raise Already("the callout is already on the page")
+    hits = [i for i, b in enumerate(body) if is_text_block(b) and nows(block_text(b)).startswith(nows(item["old"]))]
+    if len(hits) != 1:
+        raise Stop(f"expected 1 paragraph that starts with {item['old']!r}, found {len(hits)}")
+    if hits[0] != 0:
+        raise Stop("the expected paragraph is not the first block of the page")
+    k, lk = new_key(seed), new_key(seed + "#link")
+    before, after = new.split(lt)
+    spans = [_span(k + "s0", before), _span(k + "s1", lt, [lk]), _span(k + "s2", after)]
+    blocks = [{"_type": "asideStart", "_key": k + "a", "variant": item.get("variant", "note")},
+              {"_type": "block", "_key": k, "style": "normal",
+               "markDefs": [{"_type": "link", "_key": lk, "href": item["href"]}],
+               "children": [x for x in spans if x["text"]]},
+              {"_type": "asideEnd", "_key": k + "e", "closes": "aside"}]
+    return blocks + copy.deepcopy(body), {"inserted": "callout before the first paragraph", "variant": blocks[0]["variant"],
+                                          "text": new, "link_text": lt, "href": item["href"]}
+
+
+def h_add_link_after(body, item, seed):
+    """Add a list item with one link right after the list item whose link has the text
+    item["old"] and the target item["anchor_href"]. item: new = link text, href."""
+    def links(b):
+        defs = {d["_key"]: d for d in b.get("markDefs") or [] if d.get("_type") == "link"}
+        return [(c.get("text", ""), defs[m]["href"]) for c in b.get("children", []) for m in c.get("marks", []) if m in defs]
+    if any(is_text_block(b) and any(norm(t) == norm(item["new"]) and _same_href(h, item["href"]) for t, h in links(b)) for b in body):
+        raise Already("the new link is already on the page")
+    hits = [i for i, b in enumerate(body) if is_text_block(b) and b.get("listItem")
+            and any(norm(t) == norm(item["old"]) and _same_href(h, item["anchor_href"]) for t, h in links(b))]
+    if len(hits) != 1:
+        raise Stop(f"expected 1 list item that links {item['old']!r} to {item['anchor_href']}, found {len(hits)}")
+    a = body[hits[0]]
+    k, lk = new_key(seed), new_key(seed + "#link")
+    nb = {"_type": "block", "_key": k, "style": a.get("style", "normal"), "listItem": a["listItem"],
+          "markDefs": [{"_type": "link", "_key": lk, "href": item["href"]}], "children": [_span(k + "s0", item["new"], [lk])]}
+    if "level" in a:
+        nb["level"] = a["level"]
+    body = copy.deepcopy(body)
+    body.insert(hits[0] + 1, nb)
+    return body, {"inserted": "list item after the anchor link", "after_block": a.get("_key"), "link_text": item["new"], "href": item["href"]}
+
+
 def h_delete_leading_break(body, item, seed):
     """Delete the divider (break block) when it is the first block of the page."""
     if not body or body[0].get("_type") != "break":
@@ -285,6 +353,10 @@ SPECIAL = {
 
 
 def pick_handler(path, item):
+    if item.get("section") == "Add callout":
+        return h_insert_callout
+    if item.get("section") == "Add link":
+        return h_add_link_after
     for section, prefix, h in SPECIAL.get(path, []):
         if item.get("section") == section and (prefix is None or item["old"].startswith(prefix)):
             return h
@@ -301,6 +373,7 @@ def pick_handler(path, item):
 
 def plan_page(slug, data, draft):
     path = path_of(slug)
+    original = data
     data = copy.deepcopy(data)
     out = []
     retired = path in draft["retire"]
@@ -324,6 +397,9 @@ def plan_page(slug, data, draft):
     ordered = sorted(enumerate(draft["edits"].get(path, [])), key=lambda x: x[1].get("section") != "Stray character")
     for n, item in ordered:
         base = {"n": n, "section": item.get("section"), "old": item["old"][:160], "new": item["new"][:160]}
+        if item.get("confidence") == "answered":
+            out.append(rec("edit", "skipped", reason=f"answered by BJ; done by: {item.get('handled_by')}", **base))
+            continue
         if item.get("confidence") != "certain":
             out.append(rec("edit", "skipped", reason="ask item: waits for BJ", question=item.get("question"), **base))
             continue
@@ -338,8 +414,12 @@ def plan_page(slug, data, draft):
             else:
                 body, detail = replace_text(body, item["old"], item["new"], seed)
             out.append(rec("edit", "applied", detail=detail, **base))
+        except Already as e:
+            out.append(rec("edit", "unchanged", reason=str(e), **base))
         except Skip as e:
             out.append(rec("edit", "skipped", reason=str(e), **base))
+        except Stop as e:
+            out.append(rec("edit", "failed", reason=str(e), **base))
 
     # images-broken.md: the screenshot move on the Outlook sort page
     if path == "/education/self-help-guides/office-365-guides/outlook/how-to-sort-folders-in-the-new-outlook/":
@@ -374,6 +454,11 @@ def plan_page(slug, data, draft):
         body[idx[occ]]["alt"] = im["new_alt"]
         out.append(rec("alt", "applied", image=im["image"][:90], old=cur, new=im["new_alt"]))
     data["body"] = body
+    if any(r["status"] == "failed" for r in out):
+        for r in out:
+            if r["status"] == "applied":
+                r["status"], r["reason"] = "blocked", "another item on this page stopped; nothing written to this page"
+        return copy.deepcopy(original), out
     return data, out
 
 
@@ -474,5 +559,41 @@ def menu_plan(menu_items, ref_to_slug, draft, only_paths=None):
                 continue
             seen.add(a["id"])
         out.append(a)
+    # menu-order.json: put entry A before entry B in the same group (sortOrder only)
+    def find(loc):
+        if "page" in loc:
+            return [it for it in menu_items if href(it) == loc["page"].rstrip("/")]
+        kids = [it for it in menu_items if href(it) == loc["group_of"].rstrip("/")]
+        return [byid[k["parentId"]] for k in kids if k.get("parentId") in byid
+                and byid[k["parentId"]].get("cssClasses") == "sidebar-group"]
+
+    stopped = []
+    for o in draft.get("menu_order", []):
+        paths = {(o["first"].get("page") or o["first"].get("group_of")).rstrip("/") + "/",
+                 (o["before"].get("page") or o["before"].get("group_of")).rstrip("/") + "/"}
+        if only_paths is not None and not (paths & only_paths):
+            continue
+        fa, fb = find(o["first"]), find(o["before"])
+        if len(fa) != 1 or len(fb) != 1 or fa[0].get("parentId") != fb[0].get("parentId"):
+            stopped.append({"op": "order", "status": "failed", "entry": json.dumps(o["first"]),
+                            "reason": f"menu order: found {len(fa)} and {len(fb)} entries"
+                                      + ("" if len(fa) != 1 or len(fb) != 1 else " in different groups")
+                                      + "; nothing written to the menu"})
+            continue
+        x, y = fa[0], fb[0]
+        xo, yo = x.get("sortOrder") or 0, y.get("sortOrder") or 0
+        entry = f"{trail(x)} > {x['label']} before {y['label']}"
+        if xo < yo:
+            out.append({"op": "order", "status": "unchanged", "entry": entry, "reason": "already in this order"})
+            continue
+        out.append({"op": "order", "status": "planned", "id": x["id"], "entry": f"{trail(x)} > {x['label']}",
+                    "parentId": x.get("parentId"), "sortOrder": yo, "from_sortOrder": xo, "why": o.get("why")})
+        out.append({"op": "order", "status": "planned", "id": y["id"], "entry": f"{trail(y)} > {y['label']}",
+                    "parentId": y.get("parentId"), "sortOrder": xo, "from_sortOrder": yo, "why": o.get("why")})
+    if stopped:
+        for a in out:
+            if a["status"] == "planned":
+                a["status"], a["reason"] = "blocked", "a menu-order entry stopped; nothing written to the menu"
+        out = stopped + out
     # deletes after labels; children before parents (they were appended in that order)
     return [a for a in out if a["op"] != "delete"] + [a for a in out if a["op"] == "delete"]

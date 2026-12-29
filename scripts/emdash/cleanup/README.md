@@ -11,6 +11,10 @@ approves the live step.
   (`browser-harness -f`). The tool holds no token.
 - Before it changes a text, the tool checks that the stored text is the expected old text.
   If the text does not match or matches in more than one place, the tool skips it and logs it.
+- Additions (`Add callout`, `Add link` items in edits.json, and `menu-order.json`) are marked
+  unchanged when the new content is already there. If the expected paragraph, link or menu entry
+  is missing or found more than once, the item fails and the tool writes nothing to that page
+  (or to the menu).
 - The tool never deletes a page. Takedowns add a 301 redirect, then unpublish the page.
 - Backups and logs go outside git. Do not commit them: they hold page content.
 

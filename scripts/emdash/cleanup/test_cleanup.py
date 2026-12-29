@@ -162,6 +162,99 @@ class ExactlyOnce(unittest.TestCase):
         self.assertEqual(body[1]["caption"], "Press Save.")
 
 
+SO = "/g/sophos/"
+CF = "/g/cloudflare/"
+
+
+def link_blk(key, text, href, list_item=None):
+    b = blk(key, (text, ["L" + key]), defs=[{"_type": "link", "_key": "L" + key, "href": href}])
+    if list_item:
+        b["listItem"], b["level"] = list_item, 1
+    return b
+
+
+def links_of(b):
+    defs = {d["_key"]: d["href"] for d in b.get("markDefs", [])}
+    return [(c["text"], defs[m]) for c in b["children"] for m in c["marks"] if m in defs]
+
+
+class Additions(unittest.TestCase):
+    """Sophos Connect VPN answer (December 29): a callout, a second link and a menu order."""
+    CALLOUT = {"section": "Add callout", "old": "This guide will demonstrate", "confidence": "certain",
+               "new": "Use Sophos here. Otherwise use the Cloudflare Zero Trust guide.",
+               "link_text": "Cloudflare Zero Trust guide", "href": CF, "variant": "note"}
+    LINK = {"section": "Add link", "old": "Sophos Guide", "anchor_href": SO, "new": "Cloudflare Zero Trust guide",
+            "href": CF, "confidence": "certain"}
+
+    def draft(self, path, items, order=()):
+        return {"titles": {"pages": {}, "menu": []}, "alt": {}, "edits": {path: items}, "retire": {},
+                "menu_moves": [], "menu_order": list(order)}
+
+    def test_callout(self):
+        from plan import Already, Stop, h_insert_callout
+        page = [blk("a", ("This guide will demonstrate how to use it.", [])), blk("b", ("Step", []))]
+        body, _ = h_insert_callout(page, self.CALLOUT, "t")
+        self.assertEqual([b["_type"] for b in body[:3]], ["asideStart", "block", "asideEnd"])
+        self.assertEqual(body[0]["variant"], "note")
+        self.assertEqual(block_text(body[1]), self.CALLOUT["new"])
+        self.assertEqual(links_of(body[1]), [("Cloudflare Zero Trust guide", CF)])
+        self.assertEqual(body[3:], page)
+        with self.assertRaises(Already):
+            h_insert_callout(body, self.CALLOUT, "t")
+        for bad in ([blk("b", ("Step", []))],                                    # not found
+                    [page[0], blk("c", ("This guide will demonstrate more.", []))],  # twice
+                    [blk("b", ("Step", [])), page[0]]):                          # not first
+            with self.assertRaises(Stop):
+                h_insert_callout(bad, self.CALLOUT, "t")
+
+    def test_add_link(self):
+        from plan import Already, Stop, h_add_link_after
+        page = [blk("p", ("See:", [])), link_blk("a", "Sophos Guide", SO + "", "bullet"), link_blk("z", "Other", "/x/", "bullet")]
+        body, _ = h_add_link_after(page, self.LINK, "t")
+        self.assertEqual([b["_key"] for b in body][:2] + [body[3]["_key"]], ["p", "a", "z"])
+        self.assertEqual((body[2]["listItem"], body[2]["level"]), ("bullet", 1))
+        self.assertEqual(links_of(body[2]), [("Cloudflare Zero Trust guide", CF)])
+        with self.assertRaises(Already):
+            h_add_link_after(body, self.LINK, "t")
+        with self.assertRaises(Stop):
+            h_add_link_after([page[0], page[2]], self.LINK, "t")
+        with self.assertRaises(Stop):
+            h_add_link_after(page + [link_blk("b", "Sophos Guide", SO, "bullet")], self.LINK, "t")
+
+    def test_stop_writes_nothing_to_the_page(self):
+        from plan import plan_page
+        data = {"title": "T", "body": [blk("b", ("Step one\\", [])), blk("a", ("No anchor here", []))]}
+        stray = {"section": "Stray character", "old": "Step one\\", "new": "Step one", "confidence": "certain"}
+        new, recs = plan_page("g/sophos", data, self.draft(SO, [stray, self.CALLOUT]))
+        self.assertEqual(new, data)
+        self.assertEqual(sorted(r["status"] for r in recs), ["blocked", "failed"])
+
+    def menu(self, cf_order=2, so_order=1):
+        return [{"id": "G", "label": "Secure", "cssClasses": "sidebar-group", "sortOrder": 1},
+                {"id": "O", "parentId": "G", "label": "Overview", "referenceId": "r0", "sortOrder": 0},
+                {"id": "S", "parentId": "G", "label": "Sophos", "referenceId": "rs", "sortOrder": so_order},
+                {"id": "C", "parentId": "G", "label": "Cloudflare", "cssClasses": "sidebar-group", "customUrl": "#", "sortOrder": cf_order},
+                {"id": "CO", "parentId": "C", "label": "Overview", "referenceId": "rc", "sortOrder": 0},
+                {"id": "X", "parentId": "G", "label": "ScreenConnect", "cssClasses": "sidebar-group", "sortOrder": 3}]
+
+    REFS = {"r0": "g", "rs": "g/sophos", "rc": "g/cloudflare"}
+    ORDER = {"first": {"group_of": CF}, "before": {"page": SO}}
+
+    def test_menu_order(self):
+        from plan import menu_plan
+        acts = menu_plan(self.menu(), self.REFS, self.draft(SO, [], [self.ORDER]))
+        self.assertEqual({(a["id"], a["sortOrder"]) for a in acts}, {("C", 1), ("S", 2)})
+        acts = menu_plan(self.menu(cf_order=1, so_order=2), self.REFS, self.draft(SO, [], [self.ORDER]))
+        self.assertEqual([a["status"] for a in acts], ["unchanged"])
+        bad = {"first": {"group_of": "/g/missing/"}, "before": {"page": SO}}
+        acts = menu_plan(self.menu(), self.REFS, self.draft(SO, [], [bad, self.ORDER]))
+        self.assertEqual(sorted(a["status"] for a in acts), ["blocked", "blocked", "failed"])
+
+    def test_undo_sees_the_menu_order(self):
+        from restore import menu_tree
+        self.assertNotEqual(menu_tree(self.menu(), self.REFS), menu_tree(self.menu(cf_order=1, so_order=2), self.REFS))
+
+
 class LeadingDivider(unittest.TestCase):
     def test_only_first_block(self):
         from plan import h_delete_leading_break
