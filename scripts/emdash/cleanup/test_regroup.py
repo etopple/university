@@ -164,6 +164,13 @@ class Build(unittest.TestCase):
             docs["g/host"]["data"]["body"] = [b for b in docs["g/host"]["data"]["body"] if regroup.block_text(b) != "Child"]
             check(docs, red, menu, draft())
 
+    def test_section_link_when_the_first_part_has_no_heading(self):
+        d = draft()
+        d["merges"][0]["parts"][1] = {"from": "g/host/child", "blocks": ["k1", "k1"]}
+        d["merges"][0]["parts"].append({"from": "g/host/child", "blocks": ["k5", "k9"], "heading": "Child"})
+        _, docs, _, _, _ = self.run_build(d)
+        self.assertEqual(docs["g/other"]["data"]["body"][0]["markDefs"][0]["href"], "/g/host/#child")
+
     def test_toc_and_box(self):
         d = draft()
         d["merges"][0]["toc"] = "auto"
@@ -306,6 +313,15 @@ class RestoreOrder(unittest.TestCase):
         self.assertEqual(rc, 1, "pages whose redirect is missing fail")
         self.assertEqual(cms.docs["g/host/child"]["status"], "published")
         self.assertEqual(cms.docs["g/intro"]["status"], "published")
+
+    def test_redirect_read_back_with_a_final_slash(self):
+        from restore import restore
+        cms = self.fake()
+        real = cms.redirects
+        cms.redirects = lambda: [dict(r, source=r["source"] + "/") for r in real()]
+        rc = restore(cms, {"from": self.target, "dry_run": False, "log": None, "pages": "g/host,g/host/child"}, log=lambda *a: None)
+        self.assertEqual(rc, 0)
+        self.assertEqual(cms.docs["g/host/child"]["status"], "draft")
 
     def test_pages_stage_brings_only_their_redirects(self):
         from restore import restore

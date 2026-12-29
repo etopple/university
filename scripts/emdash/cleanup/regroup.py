@@ -197,7 +197,7 @@ def assemble(merge, docs, hints_for, report):
             want = (d or {}).get("text")
             if want is None:
                 raise Stop(f"{host}: drop of {s} block {k} has no expected text")
-            if nows(text_prefix(byk[k])) != nows(want):
+            if nows(text_prefix(byk[k], max(40, len(want)))) != nows(want):
                 raise Stop(f"{host}: {s} block {k} changed: {text_prefix(byk[k])!r} != {want!r}")
 
     used_keys = set()
@@ -233,7 +233,8 @@ def assemble(merge, docs, hints_for, report):
         if p.get("heading"):
             k = fresh("h")
             body.append({"_type": "block", "_key": k, "style": f"h{level}", "markDefs": [], "children": [span(k + "s", p["heading"])]})
-            sections.setdefault(s, k)
+            if sections.get(s) is None:
+                sections[s] = k  # the first heading of this page's text, also after a part with no heading
         else:
             sections.setdefault(s, None)
         picked = [i for i in idx if src[i].get("_key") not in info["drop"]]

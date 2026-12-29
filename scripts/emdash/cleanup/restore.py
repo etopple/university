@@ -87,7 +87,9 @@ def restore(cms, a, log=print):
     if not dry:
         # Trust what the site has now, not what was sent: a page is unpublished only when
         # its redirect is really there.
-        have_red = {r["source"]: r for r in cms.redirects()}
+        have_red = {r["source"].rstrip("/"): r for r in cms.redirects()}
+    else:
+        have_red = {k.rstrip("/"): v for k, v in have_red.items()}
     want_red = {r["source"].rstrip("/"): r for r in want_redirects}
 
     for slug, want in sorted(want_docs.items()):
