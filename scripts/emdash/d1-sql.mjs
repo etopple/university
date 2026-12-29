@@ -58,6 +58,12 @@ const menuNames = db.prepare("SELECT name FROM _emdash_menus").all().map((m) => 
 if (menuNames.length) lines.push(`DELETE FROM "_emdash_menu_items" WHERE menu_id IN (SELECT id FROM "_emdash_menus" WHERE name IN (${menuNames.map(quote).join(", ")}));`);
 for (const t of ftsTables) lines.push(ifNotExists(t.sql) + ";");
 let rows = 0;
+// EmDash's redirect writes take a lease by UPDATE on row id 1 of this table
+// (migration 081 inserts it). Without the row every redirect write answers
+// REDIRECT_BUSY, so put back the free row, never the runtime state.
+if (tables.some((t) => t.name === "_emdash_redirect_write_lock")) {
+  lines.push(`INSERT OR IGNORE INTO "_emdash_redirect_write_lock" (id, token, expires_at, generation) VALUES (1, '', 0, 0);`);
+}
 for (const t of tables) {
   if (NO_ROWS.has(t.name)) continue;
   for (const r of db.prepare(`SELECT * FROM ${ident(t.name)}`).all()) {

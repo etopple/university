@@ -1,0 +1,121 @@
+"""Tests for the cleanup tool: python -m unittest test_cleanup (in this folder). No network."""
+import unittest
+
+import hostgate
+from cms import Cms
+from ptedit import Skip, block_text, replace_text, set_block_text
+
+P = "https://university-emdash-preview.williampote.workers.dev"
+
+
+def blk(key, *spans, style="normal", defs=()):
+    return {"_type": "block", "_key": key, "style": style, "markDefs": list(defs),
+            "children": [{"_type": "span", "_key": f"{key}s{i}", "text": t, "marks": list(m)} for i, (t, m) in enumerate(spans)]}
+
+
+class HostGate(unittest.TestCase):
+    def test_preview_writes_allowed(self):
+        for m in ("PUT", "POST", "DELETE"):
+            self.assertEqual(hostgate.check_write(P, m), P)
+            self.assertEqual(hostgate.check_write(P + "/", m), P)
+
+    def test_production_refused_by_default(self):
+        for host in ("https://university.etop.tech", "https://www.university.etop.tech", "https://UNIVERSITY.etop.tech.",
+                     "https://university.etop.tech:443", "https://university-emdash.williampote.workers.dev"):
+            with self.assertRaises(hostgate.WriteRefused, msg=host):
+                hostgate.check_write(host, "PUT")
+
+    def test_production_allowed_only_with_flag(self):
+        self.assertEqual(hostgate.check_write("https://university.etop.tech", "PUT", allow_production=True), "https://university.etop.tech")
+
+    def test_other_hosts_always_refused(self):
+        for host in ("https://example.com", "http://university-emdash-preview.williampote.workers.dev",
+                     "https://university-emdash-preview.williampote.workers.dev.evil.com", P + ":8443"):
+            with self.assertRaises(hostgate.WriteRefused, msg=host):
+                hostgate.check_write(host, "POST", allow_production=True)
+
+    def test_reads(self):
+        self.assertEqual(hostgate.check_write("https://university.etop.tech", "GET"), "https://university.etop.tech")
+        with self.assertRaises(hostgate.WriteRefused):
+            hostgate.check_write("https://example.com", "GET")
+
+    def test_client_refuses_before_any_request(self):
+        sent = []
+
+        class FakeTab:
+            pass
+        bh = {"list_tabs": lambda: [{"url": "https://university.etop.tech/_emdash/admin", "targetId": "t"}],
+              "switch_tab": lambda t: None, "new_tab": lambda u: None, "wait_for_load": lambda: None}
+
+        def js(expr):
+            sent.append(expr)
+            if expr == "location.origin":
+                return "https://university.etop.tech"
+            return '{"status":200,"text":"{\\"success\\":true,\\"data\\":{\\"role\\":50}}"}'
+        bh["js"] = js
+        c = Cms(bh, "https://university.etop.tech")
+        n = len(sent)
+        with self.assertRaises(hostgate.WriteRefused):
+            c.call("PUT", "/content/docs/x", {"data": {}})
+        with self.assertRaises(hostgate.WriteRefused):
+            c.call("DELETE", "/menus/docs-sidebar/items/x")
+        self.assertEqual(len(sent), n, "a refused write must not reach the browser")
+
+
+class TextEdits(unittest.TestCase):
+    def test_link_kept_when_link_text_changes(self):
+        b = blk("a", ("eTop offers a ", []), ("password-manager.md", ["L"]), ("called Keeper.", []),
+                defs=[{"_key": "L", "_type": "link", "href": "/pm/"}])
+        body, _ = replace_text([b], "eTop offers a password-manager.mdcalled Keeper.", "eTop offers a password manager called Keeper.", "t")
+        kids = [(c["text"], c["marks"]) for c in body[0]["children"]]
+        self.assertEqual(kids, [("eTop offers a ", []), ("password manager", ["L"]), (" called Keeper.", [])])
+
+    def test_whole_link_rewrite_keeps_target_and_drops_end_punctuation(self):
+        b = blk("a", ("use ", []), ("how-to-hdb.md", ["L"]), defs=[{"_key": "L", "_type": "link", "href": "/hdb/"}])
+        body, _ = replace_text([b], "use how-to-hdb.md", "use the Helpdesk Button.", "t")
+        self.assertEqual([(c["text"], c["marks"]) for c in body[0]["children"]],
+                         [("use ", []), ("the Helpdesk Button", ["L"]), (".", [])])
+
+    def test_stray_backslash_paragraph_after_a_picture(self):
+        body = [blk("a", ("Select Allow.", [])), {"_type": "image", "_key": "i", "asset": {"url": "/x.png"}}, blk("b", ("\\", []))]
+        out, d = replace_text(body, "Select Allow. \\", "Select Allow.", "t")
+        self.assertEqual([x["_key"] for x in out], ["a", "i"])
+
+    def test_not_found_and_ambiguous_are_skipped(self):
+        body = [blk("a", ("one two", [])), blk("b", ("one two", []))]
+        with self.assertRaises(Skip):
+            replace_text(body, "three", "x", "t")
+        with self.assertRaises(Skip):
+            replace_text(body, "one two", "x", "t")
+
+    def test_line_break_kept_and_emoji_selector_removed(self):
+        body = [blk("a", ("help.\n📧 Email: x", [])), blk("b", ("🗄️ Title 🗄️", []), style="h3")]
+        out, _ = replace_text(body, "help. 📧 Email: x", "help. Email: x", "t")
+        self.assertEqual(block_text(out[0]), "help.\nEmail: x")
+        out, _ = replace_text(out, "🗄️ Title 🗄️", "Title", "t")
+        self.assertEqual(block_text(out[1]), "Title")
+
+    def test_rewrite_over_paragraphs(self):
+        body = [blk("a", ("Hello.", [])), blk("b", ("Long letter.", [])), blk("c", ("Bye.", []))]
+        out, d = replace_text(body, "Hello. Long letter. Bye.", "Short.", "t")
+        self.assertEqual([block_text(x) for x in out], ["Short."])
+
+    def test_rewrite_refused_over_a_picture(self):
+        body = [blk("a", ("Hello there friend.", [])), {"_type": "image", "_key": "i", "asset": {"url": "/x.png"}}, blk("c", ("Bye now.", []))]
+        with self.assertRaises(Skip):
+            replace_text(body, "Hello there friend. Bye now.", "Short.", "t")
+
+    def test_caption(self):
+        body = [{"_type": "image", "_key": "i", "asset": {"url": "/x.png"}, "caption": "Old caption!"}]
+        out, _ = replace_text(body, "Old caption!", "New caption.", "t")
+        self.assertEqual(out[0]["caption"], "New caption.")
+
+    def test_bold_kept(self):
+        b = blk("a", ("Next Article:", ["strong"]), (" [Change the Default Application]", []))
+        out = set_block_text(b, "Next article: Change the default app", "t")
+        self.assertEqual([(c["text"], c["marks"]) for c in out["children"]],
+                         [("Next article:", ["strong"]), (" Change the default app", [])])
+
+
+if __name__ == "__main__":
+    unittest.main()
