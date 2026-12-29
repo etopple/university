@@ -239,6 +239,9 @@ and maintenance with nobody watching. The Worker itself sends no alert. Failures
 - **Backup:** a failure is a newest file under `backups/` that is more than 26 hours old, or more than 10% smaller
   than the file before it. The `backups/` prefix and the daily backup come from EmDash's scheduled handler
   (`createScheduledHandler()`, emdash 1.1), not from this repo. If an EmDash upgrade changes them, update the review.
+  EmDash writes the backup only while the backup setting in the admin is on (EmDash 1.1 ships it off). It is on in
+  production: on 2026-12-28 `backups/` in `university-emdash-media` held 7 files, the newest from 2026-12-28T16:33:51Z
+  (1,799,968 bytes). The backups stay in the same R2 bucket: no copy exists outside Cloudflare (issue #34).
 - **Who is told:** the review reports its findings to the Chief of Staff, who brings them to BJ, and files a GitHub issue.
 
 Limits. Know these before you trust it:
