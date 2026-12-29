@@ -146,6 +146,8 @@ export function sectionTrails(sidebar: Entry[]): Map<string, string[]> {
     }
   };
   walk(sidebar, []);
+  // Keep the first and last names only: Education > Self Help Guides > Outlook becomes
+  // Education > Outlook (sidebar.test.ts "search section trails"). The flat menu has one name.
   for (const [k, t] of out) if (t.length > 2) out.set(k, [t[0], t[t.length - 1]]);
   return out;
 }
