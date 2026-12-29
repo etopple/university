@@ -1,0 +1,81 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { searchQuery } from "./search-query.ts";
+
+// EmDash's own escapeQuery, loaded from the installed package (not a copy), so an EmDash
+// upgrade that changes it is tested too.
+const dist = new URL("../../node_modules/emdash/dist/", import.meta.url);
+const file = readdirSync(dist).find((f) => /^search-.*\.mjs$/.test(f) && readFileSync(new URL(f, dist), "utf8").includes("function escapeQuery("));
+assert.ok(file, "emdash dist has escapeQuery");
+const src = readFileSync(new URL(file!, dist), "utf8");
+const consts = ["WHITESPACE_SPLIT_PATTERN", "FTS_OPERATORS_PATTERN", "DOUBLE_QUOTE_PATTERN"].map((n) => {
+  const m = src.match(new RegExp(`const ${n} = (.*);`));
+  assert.ok(m, n);
+  return `const ${n} = ${m![1]};`;
+});
+const body = src.slice(src.indexOf("function escapeQuery("), src.indexOf("\n}\n", src.indexOf("function escapeQuery(")) + 2);
+const escapeQuery = new Function(`${consts.join("\n")}\n${body}\nreturn escapeQuery;`)() as (q: string) => string;
+
+// A real FTS5 table with EmDash's tokenizer.
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
+const db = new DatabaseSync(":memory:");
+db.exec(`CREATE VIRTUAL TABLE f USING fts5(id, t, tokenize='porter unicode61')`);
+const PAGES: Record<string, string> = {
+  signin: "Sign-in problems are common after a password change",
+  printer: "Troubleshooting common printer issues",
+  outlook: "Outlook running slow or search not working",
+  drive: "Mapped network drive does not connect",
+  rock: "Rock and roll on the C:/ drive (a test page)",
+  dont: "Don't click a suspicious link",
+};
+for (const [id, t] of Object.entries(PAGES)) db.prepare("INSERT INTO f VALUES (?, ?)").run(id, t);
+const run = (match: string): string[] =>
+  match ? (db.prepare("SELECT id FROM f WHERE f MATCH ? ORDER BY id").all(match) as { id: string }[]).map((r) => r.id) : [];
+/** What the site does now: the box text -> searchQuery -> EmDash escapeQuery -> MATCH. */
+const site = (box: string) => run(escapeQuery(searchQuery(box)));
+/** What the site did before this fix (src/pages/api/search.ts at 6806abf). */
+const before = (box: string) =>
+  run(escapeQuery(box.replace(/[^\p{L}\p{N}\s'-]/gu, " ").split(/\s+/).filter(Boolean).map((t) => `"${t.replace(/"/g, "")}"*`).join(" ")));
+
+test("the reported bug: sign-in followed by another word was an FTS5 syntax error", () => {
+  assert.throws(() => before("sign-in and common"), /no such column/);
+  assert.deepEqual(site("sign-in and common"), ["signin"]);
+  assert.deepEqual(site("sign-in common"), ["signin"]);
+});
+
+test("every special character a person may type gives results, never an error", () => {
+  const boxes = [
+    'sign-in "common"', "sign-in 'common'", "don't click", "C:/ drive", "drive:", "print*", "printer+issues",
+    "(printer) issues", "printer AND issues", "printer OR outlook", "NOT printer", "printer NEAR issues",
+    "rock-and-roll", "near", "and or not", "---", "'", '"', "*", "^printer", "printer^2", "a/b\\c", "100%", "#printer", "sign‑in",
+    "printer; DROP TABLE f", "outlook {slow}", "outlook [slow]", "outlook <slow>", "t:printer", "-printer", "printer-", "émoji 😀 printer",
+  ];
+  for (const b of boxes) assert.doesNotThrow(() => site(b), b);
+  assert.deepEqual(site("printer AND issues"), ["printer"]);
+  assert.deepEqual(site("(printer) issues"), ["printer"]);
+  assert.deepEqual(site('"common" printer'), ["printer"]);
+  assert.deepEqual(site("print*"), ["printer"]);
+  assert.deepEqual(site("don't click"), ["dont"]);
+  assert.deepEqual(site("rock-and-roll"), ["rock"]);
+  assert.deepEqual(site("C:/ drive"), ["drive", "rock"]);
+  assert.deepEqual(site("and or not"), []);
+  assert.deepEqual(site("---"), []);
+});
+
+test("a normal query gives the same results as before", () => {
+  for (const b of ["printer", "common", "outlook slow", "sign-in", "mapped network drive", "password change", "print", "don't", "connect"]) {
+    assert.deepEqual(site(b), before(b), b);
+  }
+  assert.deepEqual(site("sign-in"), ["signin"]);
+  assert.deepEqual(site("print"), ["printer"]);
+});
+
+test("searchQuery keeps words and drops operators and symbols", () => {
+  assert.equal(searchQuery("sign-in and common"), "sign-in common");
+  assert.equal(searchQuery('"quoted" (x) a*b c:d e/f g+h'), "quoted x a b c d e f g h");
+  assert.equal(searchQuery("rock-and-roll"), "rock roll");
+  assert.equal(searchQuery("NEAR not Or AND"), "");
+  assert.equal(searchQuery("'-in-' don't"), "in don't");
+});
