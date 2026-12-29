@@ -27,17 +27,17 @@ export function searchQuery(input: string): string {
     .split(/\s+/)
     .map((w) => w.replace(/^['-]+|['-]+$/g, ""))
     .filter((w) => HAS_WORD_CHAR.test(w) && !OPERATOR_WORD.test(w));
-  const plain = words.join(" ");
-  if (!EMDASH_OPERATOR.test(plain)) return plain;
-
-  // Raw FTS5 from barewords. A word's parts ("sign", "in") make one phrase with a prefix
-  // on the last part. A word that held an operator part ("rock-and-roll") gives its
-  // other parts as separate words.
-  const terms = words.flatMap((w) => {
+  // A word with an operator part ("rock-and-roll") gives its other parts as words.
+  const pieces = words.map((w) => {
     const parts = w.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     const kept = parts.filter((p) => !OPERATOR_WORD.test(p));
-    if (!kept.length) return [];
-    return kept.length < parts.length ? kept.map((p) => `${p}*`) : [`${kept.join(" + ")}*`];
+    return kept.length < parts.length ? { plain: kept, parts: kept.map((p) => [p]) } : { plain: [w], parts: [parts] };
   });
-  return terms.join(" ");
+  const plain = pieces.flatMap((p) => p.plain).join(" ");
+  if (!EMDASH_OPERATOR.test(plain)) return plain; // EmDash quotes each word.
+
+  // EmDash will pass the text raw: build it from barewords. A word's parts make one
+  // phrase ("sign + in*"), with a prefix on the last part. The text still holds the
+  // operator EmDash saw (letters are not changed), so EmDash passes it on unchanged.
+  return pieces.flatMap((p) => p.parts.map((ps) => `${ps.join(" + ")}*`)).join(" ");
 }

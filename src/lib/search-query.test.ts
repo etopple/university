@@ -65,18 +65,25 @@ test("every special character a person may type gives results, never an error", 
   assert.deepEqual(site("C:/ drive"), ["drive", "rock"]);
   assert.deepEqual(site("and or not"), []);
   assert.deepEqual(site("---"), []);
+  for (const b of ["sign-in rock-and-roll", "sign-in not-working", "don't rock-and-roll", "wi-fi not-working"]) {
+    assert.doesNotMatch(escapeQuery(searchQuery(b)), /"\+"/, `${b}: no + reaches EmDash's quoting`);
+  }
   assert.deepEqual(site("señor sign-in"), ["senor"], "a word with an accent next to an operator letter pair");
   assert.deepEqual(site("Ελλάδα"), ["senor"]);
 });
 
 test("where EmDash sees an operator, the site sends barewords only", () => {
-  for (const b of ["señor sign-in", "Ελλάδαor x", "x١and y", "rock-and-roll", "a-not-b", "éandé", "don't ñor", "señor wi-fi"]) {
+  const pattern = new RegExp(src.match(/const FTS_OPERATORS_PATTERN = \/(.*)\/(\w*);/)![1], "i");
+  for (const b of ["señor sign-in", "Ελλάδαor x", "x١and y", "éandé", "don't ñor", "señor wi-fi", "señor-x sign-in"]) {
     const q = searchQuery(b);
+    assert.match(q, pattern, `${b}: the built text still makes EmDash pass it raw`);
     assert.match(q, /^[\p{L}\p{N}*+ ]*$/u, b);
     assert.doesNotMatch(q, /(^|\s)(AND|OR|NOT|NEAR)(\s|\*|$)/, b);
   }
   assert.equal(searchQuery("señor sign-in"), "señor* sign + in*");
-  assert.equal(searchQuery("rock-and-roll"), "rock* roll*");
+  assert.equal(searchQuery("rock-and-roll"), "rock roll");
+  assert.equal(searchQuery("sign-in rock-and-roll"), "sign-in rock roll", "no operator left: EmDash quotes, no stray +");
+  assert.equal(searchQuery("señor-x sign-in"), "señor + x* sign + in*");
   assert.equal(searchQuery("orange notebook android"), "orange notebook android", "no operator: plain words");
 });
 
@@ -96,4 +103,17 @@ test("searchQuery keeps words and drops operators and symbols", () => {
   assert.equal(searchQuery("NEAR not Or AND"), "");
   assert.equal(searchQuery("señor"), "señor*");
   assert.equal(searchQuery("'-in-' don't"), "in don't");
+});
+
+test("5,000 mixed inputs: no FTS5 error, and no + is ever quoted as a word", () => {
+  const bits = ["and", "or", "not", "near", "AND", "NEAR", "ñ", "é", "١", "Ω", '"', "'", "-", ":", "*", "(", ")", "^", "+", "/", "_", " ", "sign", "in", "x", "\u0301", "😀", "\\", "."];
+  let seed = 42;
+  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  for (let k = 0; k < 5000; k++) {
+    let box = "";
+    for (let j = 0, n = 1 + rnd(8); j < n; j++) box += bits[rnd(bits.length)];
+    const match = escapeQuery(searchQuery(box));
+    assert.doesNotMatch(match, /"\+"/, box);
+    assert.doesNotThrow(() => run(match), box);
+  }
 });
