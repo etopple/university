@@ -88,7 +88,7 @@ export default defineConfig({
         Search: "./src/components/Search.astro",
       },
       head: [
-        // Starlight only adds this when it builds the sitemap itself.
+        // Starlight also adds this link because a sitemap integration is listed; it drops the copy.
         { tag: "link", attrs: { rel: "sitemap", href: "/sitemap-index.xml" } },
         {
           tag: "meta",

@@ -34,7 +34,9 @@ test("VERIFY loads guide pages and the media path on every host (#32, #33)", () 
 test("a build that ships a static sitemap or robots.txt is refused before deploy (#35)", () => {
   assert.match(code, /for f in sitemap-index\.xml sitemap-0\.xml sitemap\.xml robots\.txt; do/);
   assert.match(code, /\[\[ ! -e "dist\/client\/\$f" \]\] \|\| \{ echo "REFUSED:/);
-  assert.ok(code.indexOf('dist/client/$f') < code.indexOf("npx wrangler deploy"), "the check must come before the deploy");
+  const check = code.indexOf('dist/client/$f');
+  assert.ok(check < code.indexOf("npx emdash migrate --status"), "the check must come before the migration");
+  assert.ok(check < code.indexOf("npx wrangler deploy --message"), "the check must come before the deploy");
 });
 
 test("production builds must carry the two hosts as custom domains, never zone routes (#20)", () => {

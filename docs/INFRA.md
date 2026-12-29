@@ -125,7 +125,7 @@ remote D1 driver).
 | `098_user_last_login` | Adds `users.last_login_at` | drops it | column added |
 | `099_editorial_comments` | Adds `_emdash_editorial_threads`, `_emdash_editorial_comments` and 5 indexes | drops them | tables added, empty |
 | `100_options_prefix_index` | Adds index `idx_options_name_nocase` | drops it | index added |
-| `101_verify_setup_owner_email` | Marks the first user verified if Admin, with a passkey and no provider account | none | no users: no change |
+| `101_verify_setup_owner_email` | Marks the first user verified if Admin, with a passkey and no provider account | none | no users locally. Not in the pre-check: Access users have no passkey, so expect no change; if it runs, it only sets `email_verified` on that one user |
 | `102_comments_content_order_index` | Replaces `idx_comments_content` with `idx_comments_content_order` | restores it | index replaced |
 
 Pages, menu items and users were byte-identical before and after. The migration lock was released (`is_locked` 0).
