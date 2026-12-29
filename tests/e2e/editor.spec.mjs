@@ -66,8 +66,10 @@ test("editor: edit the test page, publish, and the change is live", async ({ bro
   const titleField = page.locator("#field-title");
   await expect(titleField).toBeVisible({ timeout: 15_000 });
   await titleField.fill(title);
+  // Wait for the save itself. EmDash 1.8 no longer shows a "Saved" button after a save.
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === `/_emdash/api/content/${COLLECTION}/${entry.id}` && r.request().method() === "PUT", { timeout: 20_000 });
   await page.locator('form button[type="submit"]').first().click();
-  await expect(page.getByRole("button", { name: "Saved" }).first()).toBeVisible({ timeout: 15_000 });
+  expect((await saved).status(), "save API call").toBe(200);
 
   // ---- 4. Publish ---------------------------------------------------------
   const published = page.waitForResponse((r) => PUBLISH_API.test(new URL(r.url()).pathname) && r.request().method() === "POST", { timeout: 20_000 });
