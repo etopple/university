@@ -8,12 +8,15 @@ const sh = readFileSync(new URL("./deploy.sh", import.meta.url), "utf8").replace
 const code = sh.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
 
 test("tests and the step-hints drift check run before the build (#33)", () => {
-  const t = code.indexOf("\nnpm test\n");
+  const t = code.indexOf("\nenv -u CLOUDFLARE_ENV npm test\n");
   const h = code.indexOf("node scripts/emdash/step-hints.mjs --check");
   const b = code.indexOf("npm run build");
   assert.ok(t > 0 && h > 0 && b > 0, "npm test, step-hints --check and npm run build must all be there");
   assert.ok(t < b && h < b, "both checks must come before the build");
   assert.match(code, /^set -euo pipefail$/m, "a failed check must stop the script");
+  // The preview branch exports CLOUDFLARE_ENV=preview, which wrangler's config reader follows:
+  // the production config test would then read the preview Worker and fail on every preview deploy.
+  assert.doesNotMatch(code, /^\s*npm test\b/m, "npm test must run without CLOUDFLARE_ENV");
 });
 
 test("production VERIFY tests the real hostnames, not only workers.dev (#32)", () => {

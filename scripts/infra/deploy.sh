@@ -47,7 +47,8 @@ esac
 
 # Tests and the screenshot-placement drift check run before anything is built or shipped (issue #33).
 echo "== tests"
-npm test
+# Without CLOUDFLARE_ENV: wrangler's config reader follows it, and the tests resolve each env themselves.
+env -u CLOUDFLARE_ENV npm test
 node scripts/emdash/step-hints.mjs --check
 
 echo "== build ($ENV)"

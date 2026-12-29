@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { checkApplyTarget } from "../lib/production-guard.mjs";
 
-const PROD = ["https://university.etop.tech", "https://www.university.etop.tech", "https://University.etop.tech/", "https://university-emdash.williampote.workers.dev"];
+const PROD = ["https://university.etop.tech", "https://www.university.etop.tech", "https://University.etop.tech/", "https://university-emdash.williampote.workers.dev", "https://university.etop.tech./", "https://university-emdash.williampote.workers.dev./"];
 const PREVIEW = "https://university-emdash-preview.williampote.workers.dev";
 
 test("production is refused without --production", () => {

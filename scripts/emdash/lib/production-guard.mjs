@@ -12,7 +12,8 @@ export const PROD_HOSTS = /^(www\.)?university\.etop\.tech$|^university-emdash\.
 export function checkApplyTarget({ url, production = false, overwrite = false, dryRun = false }) {
   let host;
   try {
-    host = new URL(url).hostname.toLowerCase();
+    // A trailing dot ("university.etop.tech.") is the same host.
+    host = new URL(url).hostname.toLowerCase().replace(/\.+$/, "");
   } catch {
     throw new Error(`--url is not a URL: ${url}`);
   }
