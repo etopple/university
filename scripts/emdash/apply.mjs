@@ -15,6 +15,9 @@
 //     - a page whose live content no longer matches its stored fingerprint was edited in the CMS:
 //       it is REPORTED and left alone; only --overwrite rewrites it (pre-cutover only);
 //     - the docs-sidebar menu is rebuilt when it is empty, or when it differs and --overwrite is set.
+//   Production (university.etop.tech, www, the production workers.dev host) is refused unless
+//   --production is passed (BJ's go-ahead) or the run is --dry-run; --overwrite is always refused
+//   there (issue #31, lib/production-guard.mjs).
 //   The docs collection must already exist: EmDash creates it from .emdash/seed.json on first boot.
 //
 // Run `node build-seed.mjs` first; this script only reads .emdash/seed.json.
@@ -24,13 +27,14 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fingerprint } from "./build-seed.mjs";
+import { checkApplyTarget } from "./lib/production-guard.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 const SEED_PATH = join(ROOT, ".emdash", "seed.json");
 
 function parseArgs(argv) {
-  const a = { local: false, database: "./data.db", url: "", token: process.env.EMDASH_TOKEN || "", dryRun: false, overwrite: false, headers: {} };
+  const a = { local: false, database: "./data.db", url: "", token: process.env.EMDASH_TOKEN || "", dryRun: false, overwrite: false, production: false, headers: {} };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const v = () => argv[++i];
@@ -40,6 +44,7 @@ function parseArgs(argv) {
     else if (k === "--token") a.token = v();
     else if (k === "--dry-run") a.dryRun = true;
     else if (k === "--overwrite") a.overwrite = true;
+    else if (k === "--production") a.production = true;
     else if (k === "--header") {
       const [hk, ...rest] = v().split(":");
       a.headers[hk.trim()] = rest.join(":").trim();
@@ -252,6 +257,7 @@ if (!a.local && !a.url) {
   process.exit(2);
 }
 try {
+  if (!a.local) checkApplyTarget(a);
   process.exit(a.local ? applyLocal(a) : await applyRemote(a));
 } catch (e) {
   console.error(e.message);

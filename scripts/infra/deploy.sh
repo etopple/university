@@ -32,15 +32,23 @@ case "$ENV" in
   preview)
     export CLOUDFLARE_ENV=preview
     CFG=(--config wrangler.jsonc --env preview); MENV=(--wrangler-env preview)
-    URL="https://university-emdash-preview.williampote.workers.dev" ;;
+    URL="https://university-emdash-preview.williampote.workers.dev"
+    VERIFY_URLS=("$URL") ;;
   production)
     unset CLOUDFLARE_ENV
     CFG=(--config wrangler.jsonc); MENV=()
     URL="https://university-emdash.williampote.workers.dev"
+    # VERIFY tests the hostnames readers and editors use, not only workers.dev (issue #32).
+    VERIFY_URLS=("$URL" "https://university.etop.tech" "https://www.university.etop.tech")
     read -r -p "Deploy PRODUCTION ($MODE)? type 'production' to continue: " ok
     [[ "$ok" == "production" ]] || { echo "aborted"; exit 1; } ;;
   *) echo "unknown env: $ENV" >&2; exit 2 ;;
 esac
+
+# Tests and the screenshot-placement drift check run before anything is built or shipped (issue #33).
+echo "== tests"
+npm test
+node scripts/emdash/step-hints.mjs --check
 
 echo "== build ($ENV)"
 npm run build
@@ -48,9 +56,10 @@ built=$(node -e "console.log(require('./dist/server/wrangler.json').name)")
 want=$([[ "$ENV" == preview ]] && echo university-emdash-preview || echo university-emdash)
 [[ "$built" == "$want" ]] || { echo "build targeted $built, expected $want" >&2; exit 1; }
 # The routes in the built config are what wrangler deploy will claim (issue #29): preview none,
-# production exactly the two university hosts.
-want_routes=$([[ "$ENV" == preview ]] && echo "" || echo "university.etop.tech/*,www.university.etop.tech/*")
-built_routes=$(node -e "const r=require('./dist/server/wrangler.json').routes||[];console.log(r.map(x=>typeof x==='string'?x:x.pattern).sort().join(','))")
+# production exactly the two university hosts, each as a Worker custom domain (issue #20).
+# A zone route ("host/*") is refused: it would put back the routes removed in #20.
+want_routes=$([[ "$ENV" == preview ]] && echo "" || echo "university.etop.tech=cd,www.university.etop.tech=cd")
+built_routes=$(node -e "const r=require('./dist/server/wrangler.json').routes||[];console.log(r.map(x=>typeof x==='string'?x+'=zone':x.pattern+(x.custom_domain===true?'=cd':'=zone')).sort().join(','))")
 [[ "$built_routes" == "$want_routes" ]] || { echo "REFUSED: build for $ENV carries routes [$built_routes], expected [$want_routes]" >&2; exit 1; }
 
 EMDASH_VERSION=$(node -p "require('./.emdash/migrations.json').emdashVersion")
@@ -132,22 +141,42 @@ echo "$counts" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=
   || { echo "VERIFY FAILED: sidebar page links do not all resolve (after the setup wizard? re-point them with scripts/emdash/relink-menu.mjs, issue #25)" >&2; exit 1; }
 
 probe() { curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$1"; }
+# Guide pages that use the block types the renderer has broken before (issue #33): numbered
+# steps with screenshots, a table, collapsible sections, a note box. If an editor takes one
+# of these pages down, put another page with the same kind of block here.
+VERIFY_PAGES=(
+  /education/self-help-guides/backups/onedrive-for-business-versions/
+  /education/self-help-guides/new-employee-it-setup-what-to-expect/
+  /about-us/values/
+  /policies/policies/
+)
 fail=0
-# Fresh workers.dev routes can 404 for a few seconds after deploy: retry.
-for i in 1 2 3 4 5 6; do
-  read -r code _ <<<"$(probe "$URL/")"
-  [[ "$code" == "200" ]] && break; sleep 5
-done
-echo "public /                        -> $code (want 200)"; [[ "$code" == "200" ]] || fail=1
-read -r st _ <<<"$(probe "$URL/api/search?q=vpn")"
-echo "public /api/search?q=vpn        -> $st (want 200)"; [[ "$st" == "200" ]] || fail=1
-# Admin UI and API must both bounce to Access. A 401 from EmDash itself is NOT proof that
-# Access is in front, so only a 302 to the eTop team domain passes. Unauthenticated probes
-# stop at Access, so they cannot become the first (Admin) EmDash user.
-for path in /_emdash/admin /_emdash/api/content/docs; do
-  read -r st loc <<<"$(probe "$URL$path")"
-  echo "unauthenticated $path -> $st ${loc:0:60}"
-  [[ "$st" == "302" && "$loc" == https://etoptech.cloudflareaccess.com/* ]] || fail=1
+for base in "${VERIFY_URLS[@]}"; do
+  echo "-- $base"
+  # Fresh workers.dev routes can 404 for a few seconds after deploy: retry.
+  for i in 1 2 3 4 5 6; do
+    read -r code _ <<<"$(probe "$base/")"
+    [[ "$code" == "200" ]] && break; sleep 5
+  done
+  echo "public /                        -> $code (want 200)"; [[ "$code" == "200" ]] || fail=1
+  for page in "${VERIFY_PAGES[@]}"; do
+    read -r st _ <<<"$(probe "$base$page")"
+    echo "public $page -> $st (want 200)"; [[ "$st" == "200" ]] || fail=1
+  done
+  read -r st _ <<<"$(probe "$base/api/search?q=vpn")"
+  echo "public /api/search?q=vpn        -> $st (want 200)"; [[ "$st" == "200" ]] || fail=1
+  # Admin UI and API must both bounce to Access. A 401 from EmDash itself is NOT proof that
+  # Access is in front, so only a 302 to the eTop team domain passes. Unauthenticated probes
+  # stop at Access, so they cannot become the first (Admin) EmDash user.
+  for path in /_emdash/admin /_emdash/api/content/docs; do
+    read -r st loc <<<"$(probe "$base$path")"
+    echo "unauthenticated $path -> $st ${loc:0:60}"
+    [[ "$st" == "302" && "$loc" == https://etoptech.cloudflareaccess.com/* ]] || fail=1
+  done
+  # Editor images: the Access bypass for the media path must let readers reach the Worker,
+  # so a missing file is EmDash's 404, not a 302 to the sign-in page.
+  read -r st _ <<<"$(probe "$base/_emdash/api/media/file/verify-missing.png")"
+  echo "public media path (missing file) -> $st (want 404)"; [[ "$st" == "404" ]] || fail=1
 done
 if [[ $fail -ne 0 ]]; then echo "VERIFY FAILED: see lines above" >&2; exit 1; fi
 echo "VERIFY OK"

@@ -17,7 +17,9 @@
   // Version-preview URLs would be extra hostnames that the Access app does not cover.
   "preview_urls": false,
   "observability": { "enabled": true },
-  // Scheduled publishing, backups and maintenance (EmDash's createScheduledHandler()).
+  // Scheduled publishing and maintenance (EmDash's createScheduledHandler()). It also writes a
+  // backup to R2 (MEDIA, backups/) only when backups are turned on in the admin: EmDash 1.1 keeps
+  // them off by default (issue #34). This is not an off-site copy.
   "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "EMDASH_SITE_URL": "https://university.etop.tech"
