@@ -3,6 +3,7 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import cloudflare from "@astrojs/cloudflare";
 import react from "@astrojs/react";
+import sitemap from "@astrojs/sitemap";
 import emdash from "emdash/astro";
 import { d1, r2, access } from "@emdash-cms/cloudflare";
 import { universityBoxes } from "./src/plugins/university-boxes.mjs";
@@ -22,6 +23,10 @@ export default defineConfig({
   site: "https://university.etop.tech",
   trailingSlash: "ignore",
   output: "server",
+  // Starlight 0.43 stopped forcing this, and Astro's default ("attribute") gives scoped styles
+  // a higher specificity. "where" keeps the CSS rules as they were under Starlight 0.42, so
+  // src/styles/custom.css still overrides Starlight's components the same way.
+  scopedStyleStrategy: "where",
   adapter: cloudflare(),
   // Astro sessions in KV (binding SESSION), through a guard that skips unchanged saves and
   // keeps a failed save from breaking a read (issue #68). See src/lib/session-guard.ts.
@@ -46,6 +51,12 @@ export default defineConfig({
     },
   },
   integrations: [
+    // The sitemaps are server-rendered from EmDash (src/pages/sitemap-*.xml.ts, issue #35).
+    // Starlight adds a build-time sitemap unless one is listed here. From EmDash 1.7 it finds
+    // the fixed admin path /_emdash/visual-editing/comments and writes static
+    // sitemap-index.xml and sitemap-0.xml, which are served before the Worker and hide the
+    // real sitemap. The filter lists no URL, so no file is written. deploy.sh refuses one.
+    sitemap({ filter: () => false }),
     react(), // EmDash's admin is a React app
     emdash({
       database: d1({ binding: "DB" }),
